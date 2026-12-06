@@ -140,11 +140,13 @@ fun CycleApp(vm: CycleViewModel = viewModel()) {
 
     var editingExercise by rememberSaveable { mutableStateOf(false) }
     var viewingStatistics by rememberSaveable { mutableStateOf(false) }
+    var compactView by rememberSaveable { mutableStateOf(false) }
     var showingInfo by rememberSaveable { mutableStateOf(false) }
     var savedExercisesMenu by remember { mutableStateOf(false) }
     var speedMenu by remember { mutableStateOf(false) }
     BackHandler(enabled = editingExercise) { editingExercise = false }
     BackHandler(enabled = viewingStatistics) { viewingStatistics = false }
+    BackHandler(enabled = compactView && !editingExercise && !viewingStatistics) { compactView = false }
 
     if (showingInfo) {
         AlertDialog(
@@ -196,85 +198,116 @@ fun CycleApp(vm: CycleViewModel = viewModel()) {
                 .padding(14.dp, 20.dp, 14.dp, 40.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            if (!editingExercise) {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Row(
-                            Modifier.weight(1f),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Surface(
-                                modifier = Modifier.weight(1f, fill = false),
-                                shape = RoundedCornerShape(50),
-                                color = if (applied == null) Panel2 else Accent
-                            ) {
-                                Text(
-                                    applied?.name ?: "Free Practice",
-                                    modifier = Modifier.padding(
-                                        horizontal = 12.dp,
-                                        vertical = 9.dp
-                                    ),
-                                    color = if (applied == null) TextWhite else Color(0xFF003827),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    style = MaterialTheme.typography.labelLarge
-                                )
-                            }
-                            OutlinedIconButton(onClick = vm::exitExerciseMode, modifier = Modifier.size(36.dp)) {
-                                Icon(
-                                    painterResource(android.R.drawable.ic_menu_revert),
-                                    contentDescription = "Reset to free practice",
-                                    tint = Accent,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                            OutlinedIconButton(onClick = { viewingStatistics = true }, modifier = Modifier.size(36.dp)) {
-                                Icon(
-                                    painterResource(R.drawable.ic_statistics),
-                                    contentDescription = "Practice statistics",
-                                    tint = Accent,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                            OutlinedIconButton(onClick = { editingExercise = true }, modifier = Modifier.size(36.dp)) {
-                                Icon(
-                                    painterResource(android.R.drawable.ic_menu_edit),
-                                    contentDescription = "Exercise Builder",
-                                    tint = Accent,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                            OutlinedIconButton(onClick = { showingInfo = true }, modifier = Modifier.size(36.dp)) {
-                                Icon(
-                                    painterResource(android.R.drawable.ic_dialog_info),
-                                    contentDescription = "About Adi tala",
-                                    tint = Accent,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                            OutlinedIconButton(
-                                onClick = vm::requestSync,
-                                enabled = accountUser != null && !isPlaying,
-                                modifier = Modifier.semantics {
-                                    contentDescription = "Sync practice data"
-                                }
-                            ) {
-                                Icon(
-                                    painterResource(R.drawable.ic_sync),
-                                    contentDescription = null,
-                                    tint = Accent,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
+            val startStop: @Composable (Modifier) -> Unit = { modifier ->
+                FilledIconButton(
+                    onClick = { if (isPlaying) vm.stop() else vm.start() },
+                    colors = IconButtonDefaults.filledIconButtonColors(
+                        containerColor = if (isPlaying) Primary else Accent,
+                        contentColor = if (isPlaying) Color(0xFF690005) else Color(0xFF003827)
+                    ),
+                    modifier = modifier
+                ) {
+                    Icon(
+                        painterResource(if (isPlaying) R.drawable.ic_stop else R.drawable.ic_play),
+                        contentDescription = if (isPlaying) "Stop" else "Start"
+                    )
+                }
+            }
+            Row(
+                modifier = if (compactView) Modifier.fillMaxWidth()
+                    else Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(
+                    8.dp, if (compactView) Alignment.End else Alignment.Start
+                )
+            ) {
+                if (compactView) {
+                    Box(Modifier.weight(1f)) {
+                        Surface(shape = RoundedCornerShape(50), color = if (applied == null) Panel2 else Accent) {
+                            Text(
+                                applied?.name ?: "Free Practice",
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                color = if (applied == null) TextWhite else Color(0xFF003827),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.labelLarge
+                            )
                         }
                     }
+                } else {
+                    OutlinedIconButton(onClick = { editingExercise = true }, modifier = Modifier.size(36.dp)) {
+                        Icon(
+                            painterResource(android.R.drawable.ic_menu_edit),
+                            contentDescription = "Exercise Builder",
+                            tint = Accent,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    OutlinedIconButton(onClick = { viewingStatistics = true }, modifier = Modifier.size(36.dp)) {
+                        Icon(
+                            painterResource(R.drawable.ic_statistics),
+                            contentDescription = "Practice statistics",
+                            tint = Accent,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
                 }
-
+                if (compactView) {
+                    startStop(Modifier.size(36.dp))
+                }
+                OutlinedIconButton(
+                    onClick = { compactView = !compactView },
+                    modifier = Modifier.size(36.dp)
+                ) {
+                    Icon(
+                        painterResource(if (compactView) R.drawable.ic_full_view else R.drawable.ic_compact_view),
+                        contentDescription = if (compactView) "Full view" else "Compact view",
+                        tint = Accent,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+                if (!compactView) {
+                    OutlinedIconButton(
+                        onClick = vm::requestSync,
+                        enabled = accountUser != null && !isPlaying,
+                        modifier = Modifier.semantics {
+                            contentDescription = "Sync practice data"
+                        }
+                    ) {
+                        Icon(
+                            painterResource(R.drawable.ic_sync),
+                            contentDescription = null,
+                            tint = Accent,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    OutlinedIconButton(onClick = vm::exitExerciseMode, modifier = Modifier.size(36.dp)) {
+                        Icon(
+                            painterResource(android.R.drawable.ic_menu_revert),
+                            contentDescription = "Reset to free practice",
+                            tint = Accent,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    OutlinedIconButton(onClick = { showingInfo = true }, modifier = Modifier.size(36.dp)) {
+                        Icon(
+                            painterResource(android.R.drawable.ic_dialog_info),
+                            contentDescription = "About Adi tala",
+                            tint = Accent,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+                if (compactView && applied != null) {
+                    Text(
+                        "$playingExerciseBpm BPM",
+                        color = Muted,
+                        style = MaterialTheme.typography.labelLarge,
+                        maxLines = 1
+                    )
+                }
+            }
+            if (!editingExercise) {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(24.dp),
@@ -326,7 +359,7 @@ fun CycleApp(vm: CycleViewModel = viewModel()) {
                                     }
                                 }
 
-                                if (applied != null) {
+                                if (applied != null && !compactView) {
                                     Spacer(Modifier.height(12.dp))
                                     Surface(
                                         Modifier.fillMaxWidth(),
@@ -337,7 +370,11 @@ fun CycleApp(vm: CycleViewModel = viewModel()) {
                                             Modifier.padding(10.dp),
                                             verticalArrangement = Arrangement.spacedBy(8.dp)
                                         ) {
-                                            Column {
+                                            Row(
+                                                Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                verticalAlignment = Alignment.Top
+                                            ) {
                                                 val step = applied!!.steps.getOrNull(activeStep)
                                                 Text(
                                                     "Step ${if (!exerciseStarted) 0 else activeStep + 1} / ${applied!!.steps.size} • Cycle ${
@@ -347,43 +384,25 @@ fun CycleApp(vm: CycleViewModel = viewModel()) {
                                                     } / ${step?.cycles ?: 1} • Run ${if (!exerciseStarted) 0 else completedExerciseRuns + 1} / ${applied!!.repeat}",
                                                     color = Accent,
                                                     fontWeight = FontWeight.Bold,
-                                                    fontSize = 13.sp
+                                                    fontSize = 13.sp,
+                                                    modifier = Modifier.weight(1f)
                                                 )
                                                 Text(
                                                     "$playingExerciseBpm BPM",
                                                     color = Muted,
-                                                    fontSize = 12.sp
+                                                    fontSize = 12.sp,
+                                                    maxLines = 1
                                                 )
                                             }
                                             if (applied!!.steps.size > 1) {
-                                                val next = vm.nextStepPhrase()
-                                                Row(
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                                ) {
-                                                    Text(
-                                                        "NEXT:",
-                                                        color = Muted,
-                                                        fontSize = 11.sp,
-                                                        fontWeight = FontWeight.Bold
-                                                    )
-                                                    if (next == null) Text(
-                                                        "Finish",
-                                                        color = Muted,
-                                                        fontSize = 13.sp
-                                                    )
-                                                    else next.forEach {
-                                                        Text(
-                                                            it,
-                                                            color = TextWhite,
-                                                            fontWeight = FontWeight.Bold,
-                                                            fontSize = 13.sp
-                                                        )
-                                                    }
-                                                }
+                                                NextPhrase(vm.nextStepPhrase())
                                             }
                                         }
                                     }
+                                }
+                                if (compactView && applied != null && applied!!.steps.size > 1) {
+                                    Spacer(Modifier.height(12.dp))
+                                    NextPhrase(vm.nextStepPhrase())
                                 }
 
                                 Spacer(Modifier.height(8.dp))
@@ -444,13 +463,42 @@ fun CycleApp(vm: CycleViewModel = viewModel()) {
                                             }
                                         }
                                     }
-                                    Text(
-                                        "Cycle $displayedCycle",
-                                        modifier = Modifier.fillMaxWidth(),
-                                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                                        color = TextWhite,
-                                        fontWeight = FontWeight.Bold
-                                    )
+                                    val currentStep = applied?.steps?.getOrNull(activeStep)
+                                    val cycleLabel = if (compactView && currentStep != null) {
+                                        val cycle = if (exerciseStarted) {
+                                            (activeStepCycle + 1).coerceAtMost(currentStep.cycles)
+                                        } else {
+                                            0
+                                        }
+                                        "Cycle $cycle of ${currentStep.cycles}"
+                                    } else {
+                                        "Cycle $displayedCycle"
+                                    }
+                                    if (compactView) {
+                                        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                                            Surface(
+                                                shape = RoundedCornerShape(50),
+                                                color = Accent.copy(alpha = 0.14f),
+                                                border = BorderStroke(1.dp, Accent.copy(alpha = 0.6f))
+                                            ) {
+                                                Text(
+                                                    cycleLabel,
+                                                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp),
+                                                    color = Accent,
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontSize = 18.sp
+                                                )
+                                            }
+                                        }
+                                    } else {
+                                        Text(
+                                            cycleLabel,
+                                            modifier = Modifier.fillMaxWidth(),
+                                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                            color = TextWhite,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -467,21 +515,7 @@ fun CycleApp(vm: CycleViewModel = viewModel()) {
                                     ),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    FilledIconButton(
-                                        onClick = { if (isPlaying) vm.stop() else vm.start() },
-                                        colors = IconButtonDefaults.filledIconButtonColors(
-                                            containerColor = if (isPlaying) Primary else Accent,
-                                            contentColor = if (isPlaying) Color(0xFF690005) else Color(
-                                                0xFF003827
-                                            )
-                                        ),
-                                        modifier = Modifier.size(56.dp)
-                                    ) {
-                                        Icon(
-                                            painterResource(if (isPlaying) R.drawable.ic_stop else R.drawable.ic_play),
-                                            contentDescription = if (isPlaying) "Stop" else "Start"
-                                        )
-                                    }
+                                    startStop(Modifier.size(56.dp))
                                     BpmControls(
                                         generalBpm,
                                         { vm.generalBpm.value },
@@ -579,10 +613,12 @@ fun CycleApp(vm: CycleViewModel = viewModel()) {
                             }
                         }
                         display()
-                        Spacer(Modifier.height(14.dp))
-                        HorizontalDivider(color = Border)
-                        Spacer(Modifier.height(12.dp))
-                        controls()
+                        if (!compactView) {
+                            Spacer(Modifier.height(14.dp))
+                            HorizontalDivider(color = Border)
+                            Spacer(Modifier.height(12.dp))
+                            controls()
+                        }
                     }
                 }
                 if (status.isNotEmpty()) Text(
@@ -592,7 +628,12 @@ fun CycleApp(vm: CycleViewModel = viewModel()) {
                 )
             }
 
-            if (!editingExercise) {
+            if (compactView) {
+                syncError?.let {
+                    Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+            if (!editingExercise && !compactView) {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(24.dp),
@@ -660,6 +701,24 @@ fun CycleApp(vm: CycleViewModel = viewModel()) {
                         )
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun NextPhrase(next: List<String>?) {
+    Row(
+        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Text("NEXT:", color = Muted, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        if (next == null) {
+            Text("Finish", color = Muted, fontSize = 16.sp)
+        } else {
+            next.forEach {
+                Text(it, color = TextWhite, fontWeight = FontWeight.Bold, fontSize = 16.sp)
             }
         }
     }
