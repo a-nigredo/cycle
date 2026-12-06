@@ -1,0 +1,49 @@
+# Cycle
+
+Cycle is an Android metronome and practice tracker for Adi tala, an eight-beat
+cycle arranged as 4 + 2 + 2. It displays the beats in two groups of four, with
+accents on beats 1 and 5.
+
+## Features
+
+- Free practice with adjustable tempo, 1x, 2x or 4x clicks per beat, and an
+  optional four-beat count-in.
+- Create and save exercises with multiple steps, including an optional
+  forward-and-backward loop.
+- Track practice time, cycles, sessions, daily goals, and statistics for days,
+  weeks, months, or a custom date range.
+- Store practice data locally and optionally sign in with Google to sync it
+  through Firebase.
+
+## Setup
+
+1. Open the project in Android Studio and install Android SDK 35 and Android
+   SDK Build-Tools 36.0.0. The app supports Android 7.0 (API 24) and later.
+2. Use a JDK compatible with the Gradle wrapper. The checked-in Gradle daemon
+   configuration specifies JDK 25 and can provision it through the configured
+   toolchain resolver.
+3. Create or select a Firebase project and register an Android app with the
+   package name `dev.donte.panlin.cycle`. Download `google-services.json` and
+   place it in `app\google-services.json`.
+4. To use sync, enable Google sign-in in Firebase Authentication, register the
+   appropriate signing certificate SHA fingerprints for your Android app,
+   create a Cloud Firestore database, and publish the project's
+   `firestore.rules`. After enabling Google sign-in, download the updated
+   Firebase configuration so it includes the required OAuth client.
+5. Sync the Gradle project and run the app from Android Studio.
+
+`google-services.json` and other local configuration and signing files are
+excluded from version control. The Firebase configuration is required for the
+build even when using the app without signing in.
+
+## Build and test
+
+From the project directory on Windows:
+
+```powershell
+.\gradlew.bat :app:assembleDebug
+.\gradlew.bat :app:testDebugUnitTest
+```
+
+See [FIRESTORE.md](FIRESTORE.md) for sync behavior, data structure, statistics,
+and security rules.
