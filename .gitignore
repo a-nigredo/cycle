@@ -1,0 +1,29 @@
+*.iml
+.gradle
+/.kotlin/
+/local.properties
+/.idea/
+.DS_Store
+/build
+/captures
+.externalNativeBuild
+.cxx
+local.properties
+
+# Local Firebase configuration and credentials
+google-services.json
+service-account*.json
+serviceAccount*.json
+.env
+.env.*
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pem
+*.key
+
+# Generated Android packages
+*.apk
+*.aab
+/app/release/
