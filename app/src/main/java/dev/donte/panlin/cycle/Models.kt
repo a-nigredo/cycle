@@ -49,9 +49,11 @@ internal class PlaybackCycle {
 
 data class ExerciseStep(val phrase: MutableList<String>, var cycles: Int)
 
-data class Exercise(val name: String, val bpm: Int, val loop: Boolean, val steps: List<ExerciseStep>, val rampEnabled: Boolean = false, val rampIncrement: Int = 5, val rampTarget: Int = 120, val alternateDirection: Boolean = false)
+const val MAX_EXERCISE_RUNS = 999
 
-data class ExerciseDraft(var name: String = "", var bpm: Int = 90, var loop: Boolean = true, val steps: MutableList<ExerciseStep> = mutableListOf(), val rampEnabled: Boolean = false, val rampIncrement: Int = 5, val rampTarget: Int = 120, val alternateDirection: Boolean = false)
+data class Exercise(val name: String, val bpm: Int, val steps: List<ExerciseStep>, val rampEnabled: Boolean = false, val rampIncrement: Int = 5, val rampTarget: Int = 120, val alternateDirection: Boolean = false, val repeat: Int = 1)
+
+data class ExerciseDraft(var name: String = "", var bpm: Int = 90, val steps: MutableList<ExerciseStep> = mutableListOf(), val rampEnabled: Boolean = false, val rampIncrement: Int = 5, val rampTarget: Int = 120, val alternateDirection: Boolean = false, val repeat: Int = 1)
 
 data class ExerciseStats(var cycles: Long = 0, var seconds: Long = 0, var syllables: Long = 0, var lastBpm: Int = 90)
 

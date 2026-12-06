@@ -5,34 +5,41 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class ExerciseStepSequenceTest {
-    @Test
-    fun alternateLoopReversesWithoutRepeatingEndpoints() {
+    private fun sequence(stepCount: Int, repeat: Int, alternate: Boolean): List<Int> {
         var index = 0
         var direction = 1
+        var completedRuns = 0
         val indices = mutableListOf(index)
-        val loops = mutableListOf<Boolean>()
-        repeat(8) {
-            val next = requireNotNull(nextExerciseStep(index, direction, 3, true, true))
+        while (true) {
+            val next = nextExerciseStep(index, direction, stepCount, completedRuns, repeat, alternate) ?: break
+            if (next.completedRun) completedRuns++
             index = next.index
             direction = next.direction
             indices.add(index)
-            loops.add(next.completedLoop)
         }
-        assertEquals(listOf(0, 1, 2, 1, 0, 1, 2, 1, 0), indices)
-        assertEquals(listOf(false, false, false, true, false, false, false, true), loops)
+        return indices
     }
 
     @Test
-    fun twoStepsAndSingleStepLoopCorrectly() {
-        assertEquals(StepTransition(1, 1, false), nextExerciseStep(0, 1, 2, true, true))
-        assertEquals(StepTransition(0, -1, true), nextExerciseStep(1, 1, 2, true, true))
-        assertEquals(StepTransition(0, 1, true), nextExerciseStep(0, 1, 1, true, true))
+    fun oneRunAlwaysVisitsEachStepOnce() {
+        assertEquals(listOf(0, 1, 2), sequence(3, 1, false))
+        assertEquals(listOf(0, 1, 2), sequence(3, 1, true))
     }
 
     @Test
-    fun forwardAndNonLoopingPlaybackKeepExistingBehavior() {
-        assertEquals(StepTransition(0, 1, true), nextExerciseStep(2, 1, 3, true, false))
-        assertEquals(StepTransition(2, 1, false), nextExerciseStep(1, 1, 3, false, true))
-        assertNull(nextExerciseStep(2, 1, 3, false, true))
+    fun repeatsCompleteForwardRuns() {
+        assertEquals(listOf(0, 1, 2, 0, 1, 2, 0, 1, 2), sequence(3, 3, false))
+    }
+
+    @Test
+    fun alternateRunsVisitEveryStepInBothDirections() {
+        assertEquals(listOf(0, 1, 2, 2, 1, 0, 0, 1, 2), sequence(3, 3, true))
+        assertEquals(listOf(0, 1, 1, 0), sequence(2, 2, true))
+    }
+
+    @Test
+    fun singleStepRunsStopAtLimit() {
+        assertEquals(listOf(0, 0, 0), sequence(1, 3, true))
+        assertNull(nextExerciseStep(0, 1, 1, 0, 1, false))
     }
 }

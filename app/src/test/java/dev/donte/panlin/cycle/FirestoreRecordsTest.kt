@@ -11,7 +11,7 @@ class FirestoreRecordsTest {
     @Test
     fun separatesAndRestoresAllPersistedData() {
         val data = PersistentData(
-            presets = mutableListOf(Exercise("Scale", 90, true, emptyList())),
+            presets = mutableListOf(Exercise("Scale", 90, emptyList())),
             lifetimeCycles = 10, lifetimeSeconds = 120, lifetimeSyllables = 80,
             byExercise = mutableMapOf("Scale" to ExerciseStats(10, 120, 80, 90)),
             sessions = listOf(PracticeSession("session", 123, "Scale", 90, 120, 10, 80)),
@@ -41,11 +41,11 @@ class FirestoreRecordsTest {
 
     @Test
     fun partitionedMergePreservesDeltasAndPresetConflicts() {
-        val base = PersistentData(presets = mutableListOf(Exercise("Scale", 90, true, emptyList())),
+        val base = PersistentData(presets = mutableListOf(Exercise("Scale", 90, emptyList())),
             lifetimeCycles = 10, dailyPractice = listOf(DailyPractice("2026-01-01", null, 100, 10)))
-        val local = base.copy(presets = mutableListOf(Exercise("Scale", 100, true, emptyList())),
+        val local = base.copy(presets = mutableListOf(Exercise("Scale", 100, emptyList())),
             lifetimeCycles = 12, dailyPractice = listOf(DailyPractice("2026-01-01", null, 120, 12)))
-        val remote = base.copy(presets = mutableListOf(Exercise("Scale", 110, true, emptyList())),
+        val remote = base.copy(presets = mutableListOf(Exercise("Scale", 110, emptyList())),
             lifetimeCycles = 13, dailyPractice = listOf(DailyPractice("2026-01-01", null, 130, 13)))
         val baseRecords = cloudRecords(base).associateBy { it.id }
         val remoteRecords = cloudRecords(remote).associateBy { it.id }

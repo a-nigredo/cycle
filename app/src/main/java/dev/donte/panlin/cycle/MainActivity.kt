@@ -127,6 +127,8 @@ fun CycleApp(vm: CycleViewModel = viewModel()) {
     val activeSlot by vm.activePhraseSlot.collectAsStateWithLifecycle()
     val activeStep by vm.activeStepIndex.collectAsStateWithLifecycle()
     val activeStepCycle by vm.activeStepCycleCount.collectAsStateWithLifecycle()
+    val completedExerciseRuns by vm.completedExerciseRuns.collectAsStateWithLifecycle()
+    val exerciseStarted by vm.exerciseStarted.collectAsStateWithLifecycle()
     val displayedCycle by vm.displayedCycle.collectAsStateWithLifecycle()
     val generalBpm by vm.generalBpm.collectAsStateWithLifecycle()
     val playingExerciseBpm by vm.playingExerciseBpm.collectAsStateWithLifecycle()
@@ -338,11 +340,11 @@ fun CycleApp(vm: CycleViewModel = viewModel()) {
                                             Column {
                                                 val step = applied!!.steps.getOrNull(activeStep)
                                                 Text(
-                                                    "Step ${activeStep + 1} / ${applied!!.steps.size} • Cycle ${
-                                                        if (step == null) 1 else (activeStepCycle + 1).coerceAtMost(
+                                                    "Step ${if (!exerciseStarted) 0 else activeStep + 1} / ${applied!!.steps.size} • Cycle ${
+                                                        if (!exerciseStarted) 0 else if (step == null) 1 else (activeStepCycle + 1).coerceAtMost(
                                                             step.cycles
                                                         )
-                                                    } / ${step?.cycles ?: 1}",
+                                                    } / ${step?.cycles ?: 1} • Run ${if (!exerciseStarted) 0 else completedExerciseRuns + 1} / ${applied!!.repeat}",
                                                     color = Accent,
                                                     fontWeight = FontWeight.Bold,
                                                     fontSize = 13.sp
@@ -544,6 +546,14 @@ fun CycleApp(vm: CycleViewModel = viewModel()) {
                                         contentPadding = PaddingValues(horizontal = 12.dp)
                                     ) { Text("Randomize") }
                                 }
+                                if (applied != null) {
+                                    RepeatField(
+                                        applied!!.repeat,
+                                        vm::setAppliedRepeat,
+                                        enabled = !isPlaying,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
                                 Box(Modifier.fillMaxWidth()) {
                                     OutlinedButton(
                                         onClick = { savedExercisesMenu = true },
@@ -709,6 +719,41 @@ private fun BpmField(
                 val value = text.toIntOrNull()
                 if (value != null) onBpmChange(value.coerceIn(30, 300))
                 text = (value?.coerceIn(30, 300) ?: bpm).toString()
+            }
+            focused = state.isFocused
+        },
+        singleLine = true,
+        shape = RoundedCornerShape(16.dp)
+    )
+}
+
+@Composable
+private fun RepeatField(repeat: Int, onRepeatChange: (Int) -> Unit, enabled: Boolean = true, modifier: Modifier = Modifier) {
+    val focusManager = LocalFocusManager.current
+    var text by rememberSaveable { mutableStateOf(repeat.toString()) }
+    var focused by remember { mutableStateOf(false) }
+    LaunchedEffect(repeat, focused) {
+        if (!focused) text = repeat.toString()
+    }
+    OutlinedTextField(
+        value = text,
+        onValueChange = { value ->
+            if (value.length <= 3 && value.all { it in '0'..'9' }) {
+                text = value
+                value.toIntOrNull()?.takeIf { it in 1..MAX_EXERCISE_RUNS }?.let(onRepeatChange)
+            }
+        },
+        enabled = enabled,
+        label = { Text("Repeat (total runs)") },
+        supportingText = { Text("1–$MAX_EXERCISE_RUNS complete runs") },
+        isError = focused && text.toIntOrNull()?.let { it !in 1..MAX_EXERCISE_RUNS } != false,
+        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+        keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
+        modifier = modifier.onFocusChanged { state ->
+            if (focused && !state.isFocused) {
+                val value = text.toIntOrNull()?.coerceIn(1, MAX_EXERCISE_RUNS)
+                if (value != null) onRepeatChange(value)
+                text = (value ?: repeat).toString()
             }
             focused = state.isFocused
         },
@@ -1187,7 +1232,6 @@ private fun ExerciseEditor(vm: CycleViewModel, onBack: () -> Unit) {
     val data by vm.data.collectAsStateWithLifecycle()
     val exerciseName by vm.exerciseName.collectAsStateWithLifecycle()
     val exerciseBpm by vm.exerciseBpm.collectAsStateWithLifecycle()
-    val loopExercise by vm.loopExercise.collectAsStateWithLifecycle()
     val unapplied by vm.hasUnappliedChanges.collectAsStateWithLifecycle()
     val status by vm.builderStatus.collectAsStateWithLifecycle()
     val applied by vm.applied.collectAsStateWithLifecycle()
@@ -1204,7 +1248,10 @@ private fun ExerciseEditor(vm: CycleViewModel, onBack: () -> Unit) {
             title = { Text("Save exercise") },
             text = { Text("Save this exercise as a preset?") },
             confirmButton = {
-                TextButton(onClick = { confirmSave = false; vm.savePreset() }) { Text("Save") }
+                TextButton(onClick = {
+                    confirmSave = false
+                    if (vm.savePreset()) selectedPresetName = ""
+                }) { Text("Save") }
             },
             dismissButton = { TextButton(onClick = { confirmSave = false }) { Text("Cancel") } }
         )
@@ -1351,26 +1398,17 @@ private fun ExerciseEditor(vm: CycleViewModel, onBack: () -> Unit) {
                         ) {
                             BpmControls(exerciseBpm, { vm.exerciseBpm.value }, vm::setExerciseBpm)
                         }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Checkbox(
-                                checked = loopExercise,
-                                onCheckedChange = vm::setLoop
-                            ); Text("Loop Exercise", color = TextWhite)
-                        }
+                        RepeatField(draft.repeat, vm::setDraftRepeat, modifier = Modifier.fillMaxWidth())
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Checkbox(
                                 checked = draft.alternateDirection,
-                                onCheckedChange = vm::setAlternateDirection,
-                                enabled = loopExercise
+                                onCheckedChange = vm::setAlternateDirection
                             )
-                            Text(
-                                "Play steps forward and backward",
-                                color = if (loopExercise) TextWhite else Muted
-                            )
+                            Text("Alternate direction between runs", color = TextWhite)
                         }
-                        if (loopExercise && draft.alternateDirection) {
+                        if (draft.alternateDirection) {
                             Text(
-                                "Example: 1 → 2 → 3 → 2 → 1",
+                                "Example: 1 → 2 → 3, then 3 → 2 → 1",
                                 color = Muted,
                                 style = MaterialTheme.typography.bodySmall
                             )
@@ -1378,17 +1416,13 @@ private fun ExerciseEditor(vm: CycleViewModel, onBack: () -> Unit) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Checkbox(
                                 checked = draft.rampEnabled,
-                                onCheckedChange = vm::setRampEnabled,
-                                enabled = loopExercise
+                                onCheckedChange = vm::setRampEnabled
                             )
-                            Text(
-                                "Increase BPM after each loop",
-                                color = if (loopExercise) TextWhite else Muted
-                            )
+                            Text("Increase BPM after each run", color = TextWhite)
                         }
-                        if (draft.rampEnabled && loopExercise) {
+                        if (draft.rampEnabled) {
                             Text(
-                                if (draft.alternateDirection) "Starts at exercise BPM; increases when returning to the first step." else "Starts at exercise BPM each time playback starts.",
+                                "Starts at exercise BPM each time playback starts.",
                                 color = Muted,
                                 style = MaterialTheme.typography.bodySmall
                             )

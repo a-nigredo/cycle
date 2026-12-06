@@ -73,6 +73,8 @@ class CycleViewModel(app: Application) : AndroidViewModel(app) {
     val activePhraseSlot = MutableStateFlow(-1)
     val activeStepIndex = MutableStateFlow(0)
     val activeStepCycleCount = MutableStateFlow(0)
+    val completedExerciseRuns = MutableStateFlow(0)
+    val exerciseStarted = MutableStateFlow(false)
     val completedCycles = MutableStateFlow(0L)
     val displayedCycle = MutableStateFlow(1L)
     val generalBpm = MutableStateFlow(90)
@@ -80,7 +82,6 @@ class CycleViewModel(app: Application) : AndroidViewModel(app) {
     val playingExerciseBpm = MutableStateFlow(90)
     val speed = MutableStateFlow(1)
     val useCountIn = MutableStateFlow(true)
-    val loopExercise = MutableStateFlow(true)
     val exerciseName = MutableStateFlow("")
     val hasUnappliedChanges = MutableStateFlow(false)
     val status = MutableStateFlow("")
@@ -138,6 +139,7 @@ class CycleViewModel(app: Application) : AndroidViewModel(app) {
             data.value = recoverInterruptedSession(merged)
             accountId = uid
             applied.value = null
+            exerciseStarted.value = false
             resetDraft()
             completedCycles.value = 0
             displayedCycle.value = 1
@@ -362,7 +364,7 @@ class CycleViewModel(app: Application) : AndroidViewModel(app) {
     fun nextStepPhrase(): MutableList<String>? {
         val ex = applied.value ?: return null
         if (ex.steps.isEmpty()) return null
-        val next = nextExerciseStep(activeStepIndex.value, stepDirection, ex.steps.size, ex.loop, ex.alternateDirection)
+        val next = nextExerciseStep(activeStepIndex.value, stepDirection, ex.steps.size, completedExerciseRuns.value, ex.repeat, ex.alternateDirection)
         return next?.let { ex.steps[it.index].phrase }
     }
 
@@ -376,7 +378,20 @@ class CycleViewModel(app: Application) : AndroidViewModel(app) {
         draft.value = draft.value.copy(name = value)
         markChanged()
     }
-    fun setLoop(value: Boolean) { loopExercise.value = value; draft.value = draft.value.copy(loop = value); markChanged() }
+    fun setDraftRepeat(value: Int) { draft.value = draft.value.copy(repeat = value.coerceIn(1, MAX_EXERCISE_RUNS)); markChanged() }
+    fun setAppliedRepeat(value: Int) {
+        if (isPlaying.value) return
+        val ex = applied.value ?: return
+        val repeat = value.coerceIn(1, MAX_EXERCISE_RUNS)
+        if (ex.repeat == repeat) return
+        applied.value = ex.copy(repeat = repeat)
+        activeStepIndex.value = 0
+        activeStepCycleCount.value = 0
+        stepDirection = 1
+        playingExerciseBpm.value = ex.bpm
+        completedExerciseRuns.value = 0
+        exerciseStarted.value = false
+    }
     fun setAlternateDirection(value: Boolean) { draft.value = draft.value.copy(alternateDirection = value); markChanged() }
     fun setRampEnabled(value: Boolean) { draft.value = draft.value.copy(rampEnabled = value); markChanged() }
     fun setRampIncrement(value: Int) { draft.value = draft.value.copy(rampIncrement = value.coerceIn(1, 50)); markChanged() }
@@ -446,9 +461,8 @@ class CycleViewModel(app: Application) : AndroidViewModel(app) {
         val ex = Exercise(
             draft.value.name.trim().ifBlank { "Custom Exercise" },
             draft.value.bpm,
-            draft.value.loop,
             draft.value.steps.map { ExerciseStep(it.phrase.toMutableList(), it.cycles.coerceAtLeast(1)) },
-            draft.value.rampEnabled, draft.value.rampIncrement, draft.value.rampTarget, draft.value.alternateDirection
+            draft.value.rampEnabled, draft.value.rampIncrement, draft.value.rampTarget, draft.value.alternateDirection, draft.value.repeat
         )
         if (applyExercise(ex)) hasUnappliedChanges.value = false
     }
@@ -462,10 +476,12 @@ class CycleViewModel(app: Application) : AndroidViewModel(app) {
         val wasPlaying = isPlaying.value
         if (wasPlaying) stop()
         applied.value = ex
+        exerciseStarted.value = false
         playingExerciseBpm.value = ex.bpm
         stepDirection = 1
         activeStepIndex.value = 0
         activeStepCycleCount.value = 0
+        completedExerciseRuns.value = 0
         completedCycles.value = 0
         displayedCycle.value = 1
         status.value = ""
@@ -477,9 +493,11 @@ class CycleViewModel(app: Application) : AndroidViewModel(app) {
         val wasPlaying = isPlaying.value
         if (wasPlaying) stop()
         applied.value = null
+        exerciseStarted.value = false
         freePhrase.value = defaultPhrase()
         activeStepIndex.value = 0
         activeStepCycleCount.value = 0
+        completedExerciseRuns.value = 0
         currentBeat.value = 0
         currentSub.value = 0
         countInBeat.value = 0
@@ -504,6 +522,7 @@ class CycleViewModel(app: Application) : AndroidViewModel(app) {
         }
         isPlaying.value = true
         stepDirection = 1
+        completedExerciseRuns.value = 0
         applied.value?.let { playingExerciseBpm.value = it.bpm }
         displayedCycle.value = completedCycles.value + 1
         currentBeat.value = 0
@@ -511,6 +530,7 @@ class CycleViewModel(app: Application) : AndroidViewModel(app) {
         currentSub.value = 0
         activePhraseSlot.value = -1
         inCountIn = useCountIn.value
+        exerciseStarted.value = applied.value != null && !inCountIn
         nextCountInBeat = 0
         tickScheduler.reset(SystemClock.uptimeMillis())
         if (inCountIn) {
@@ -530,13 +550,15 @@ class CycleViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun stop() {
+    fun stop() = stopPlayback(preserveDisplay = false)
+
+    private fun stopPlayback(preserveDisplay: Boolean) {
         val wasPlaying = isPlaying.value
         if (wasPlaying) updatePracticeTime()
         isPlaying.value = false
         isCountIn.value = false
         inCountIn = false
-        activePhraseSlot.value = -1
+        if (!preserveDisplay) activePhraseSlot.value = -1
         handler.removeCallbacksAndMessages(null)
         ticker?.cancel()
         if (wasPlaying) {
@@ -558,6 +580,7 @@ class CycleViewModel(app: Application) : AndroidViewModel(app) {
         if (inCountIn && nextCountInBeat == BEATS_PER_GROUP) {
             inCountIn = false
             isCountIn.value = false
+            exerciseStarted.value = applied.value != null
             currentBeat.value = 0
             currentSub.value = 0
         }
@@ -660,48 +683,49 @@ class CycleViewModel(app: Application) : AndroidViewModel(app) {
             val step = ex.steps.getOrNull(activeStepIndex.value) ?: return@let
             activeStepCycleCount.value++
             if (activeStepCycleCount.value >= step.cycles) {
-                activeStepCycleCount.value = 0
-                val next = nextExerciseStep(activeStepIndex.value, stepDirection, ex.steps.size, ex.loop, ex.alternateDirection)
+                val next = nextExerciseStep(activeStepIndex.value, stepDirection, ex.steps.size, completedExerciseRuns.value, ex.repeat, ex.alternateDirection)
                 if (next == null) {
-                    stop()
-                    status.value = "Exercise finished: \"${ex.name}\""
+                    stopPlayback(preserveDisplay = true)
                 } else {
+                    activeStepCycleCount.value = 0
                     stepDirection = next.direction
                     activeStepIndex.value = next.index
-                    if (next.completedLoop && ex.rampEnabled) playingExerciseBpm.value = nextRampBpm(playingExerciseBpm.value, ex.rampIncrement, ex.rampTarget)
+                    if (next.completedRun) {
+                        completedExerciseRuns.value++
+                        if (ex.rampEnabled) playingExerciseBpm.value = nextRampBpm(playingExerciseBpm.value, ex.rampIncrement, ex.rampTarget)
+                    }
                 }
             }
         }
         if (isPlaying.value) displayedCycle.value = completedCycles.value + 1
     }
 
-    fun savePreset() {
+    fun savePreset(): Boolean {
         val steps = draft.value.steps
-        if (steps.isEmpty()) { builderStatus.value = "Cannot save an empty preset. Add at least one step first."; return }
+        if (steps.isEmpty()) { builderStatus.value = "Cannot save an empty preset. Add at least one step first."; return false }
         val name = draft.value.name.trim().ifBlank { "Preset ${data.value.presets.size + 1}" }
         if (exerciseNameLength(name) > MAX_EXERCISE_NAME_LENGTH) {
             builderStatus.value = "Exercise names must be at most $MAX_EXERCISE_NAME_LENGTH characters."
-            return
+            return false
         }
         exerciseName.value = name
         draft.value = draft.value.copy(name = name)
-        val preset = Exercise(name, draft.value.bpm, draft.value.loop, steps.map { ExerciseStep(it.phrase.toMutableList(), it.cycles) }, draft.value.rampEnabled, draft.value.rampIncrement, draft.value.rampTarget, draft.value.alternateDirection)
+        val preset = Exercise(name, draft.value.bpm, steps.map { ExerciseStep(it.phrase.toMutableList(), it.cycles) }, draft.value.rampEnabled, draft.value.rampIncrement, draft.value.rampTarget, draft.value.alternateDirection, draft.value.repeat)
         val presets = data.value.presets.toMutableList()
         val index = presets.indexOfFirst { it.name == name }
         if (index >= 0) presets[index] = preset else presets.add(preset)
         data.value = data.value.copy(presets = presets)
-        loadedPresetName = name
         saveData()
-        hasUnappliedChanges.value = false
+        resetDraft()
         builderStatus.value = "Saved preset \"$name\"."
+        return true
     }
 
     fun loadPreset(preset: Exercise) {
         loadedPresetName = preset.name
-        draft.value = ExerciseDraft(preset.name, preset.bpm, preset.loop, preset.steps.map { ExerciseStep(it.phrase.toMutableList(), it.cycles) }.toMutableList(), preset.rampEnabled, preset.rampIncrement, preset.rampTarget, preset.alternateDirection)
+        draft.value = ExerciseDraft(preset.name, preset.bpm, preset.steps.map { ExerciseStep(it.phrase.toMutableList(), it.cycles) }.toMutableList(), preset.rampEnabled, preset.rampIncrement, preset.rampTarget, preset.alternateDirection, preset.repeat)
         exerciseName.value = preset.name
         exerciseBpm.value = preset.bpm
-        loopExercise.value = preset.loop
         hasUnappliedChanges.value = true
         builderStatus.value = "Loaded \"${preset.name}\" into builder. Save changes to the preset before selecting it."
     }
@@ -711,7 +735,6 @@ class CycleViewModel(app: Application) : AndroidViewModel(app) {
         draft.value = empty
         exerciseName.value = empty.name
         exerciseBpm.value = empty.bpm
-        loopExercise.value = empty.loop
         hasUnappliedChanges.value = false
         loadedPresetName = null
         builderStatus.value = ""
@@ -793,7 +816,7 @@ class CycleViewModel(app: Application) : AndroidViewModel(app) {
         root.put("lifetimeSeconds", dataSnapshot.lifetimeSeconds)
         val presets = JSONArray()
         for (ex in dataSnapshot.presets) {
-            val eo = JSONObject().put("name", ex.name).put("bpm", ex.bpm).put("loop", ex.loop)
+            val eo = JSONObject().put("name", ex.name).put("bpm", ex.bpm).put("repeat", ex.repeat)
                 .put("rampEnabled", ex.rampEnabled).put("rampIncrement", ex.rampIncrement).put("rampTarget", ex.rampTarget)
                 .put("alternateDirection", ex.alternateDirection)
             val steps = JSONArray()
@@ -845,7 +868,7 @@ class CycleViewModel(app: Application) : AndroidViewModel(app) {
                 steps.add(ExerciseStep(phrase, so.optInt("cycles", 1)))
             }
             val bpm = eo.optInt("bpm", 90).coerceIn(30, 300)
-            result.presets.add(Exercise(eo.getString("name"), bpm, eo.optBoolean("loop", true), steps, eo.optBoolean("rampEnabled", false), eo.optInt("rampIncrement", 5).coerceIn(1, 50), eo.optInt("rampTarget", 120).coerceIn(bpm, 300), eo.optBoolean("alternateDirection", false)))
+            result.presets.add(Exercise(eo.getString("name"), bpm, steps, eo.optBoolean("rampEnabled", false), eo.optInt("rampIncrement", 5).coerceIn(1, 50), eo.optInt("rampTarget", 120).coerceIn(bpm, 300), eo.optBoolean("alternateDirection", false), eo.optInt("repeat", 1).coerceIn(1, MAX_EXERCISE_RUNS)))
         }
         val stats = root.optJSONObject("stats") ?: JSONObject()
         result.lifetimeCycles = stats.optLong("lifetimeCycles", 0)

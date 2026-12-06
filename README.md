@@ -8,8 +8,11 @@ accents on beats 1 and 5.
 
 - Free practice with adjustable tempo, 1x, 2x or 4x clicks per beat, and an
   optional four-beat count-in.
-- Create and save exercises with multiple steps, including an optional
-  forward-and-backward loop.
+- Create and save exercises with multiple steps and a finite number of runs,
+  optionally alternating direction or increasing tempo between runs. Adjust
+  the run count on the main screen when an exercise is selected; this adjustment
+  does not change the saved preset. Existing presets without a run count
+  default to one run. Alternating runs play every step in reverse order.
 - Track practice time, cycles, sessions, daily goals, and statistics for days,
   weeks, months, or a custom date range.
 - Store practice data locally and optionally sign in with Google to sync it

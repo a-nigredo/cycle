@@ -4,7 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class PracticeMergeTest {
-    private fun preset(bpm: Int) = Exercise("Scale", bpm, true, emptyList())
+    private fun preset(bpm: Int) = Exercise("Scale", bpm, emptyList())
 
     @Test
     fun mergesOnlyChangesSinceBaseline() {

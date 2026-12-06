@@ -9,7 +9,7 @@ class PracticeHistoryTest {
 
     @Test
     fun recoveryPreservesLegacyTotalsAndPresets() {
-        val preset = Exercise("Exercise", 90, true, emptyList())
+        val preset = Exercise("Exercise", 90, emptyList())
         val data = PersistentData(presets = mutableListOf(preset), lifetimeCycles = 10, lifetimeSeconds = 120, activeSession = session)
 
         val recovered = recoverInterruptedSession(data)
