@@ -7,18 +7,22 @@ accents on beats 1 and 5.
 ## Features
 
 - Free practice with adjustable tempo, 1x, 2x or 4x clicks per beat, and an
-  optional four-beat count-in.
+  optional four-beat count-in and synthesized clave-style clicks. The metronome volume control is available in both
+  views and is saved on the device; it is also affected by system media volume.
 - Use the top-bar view icon to switch to compact view for the current phrase,
   beats, cycle count, playback button, and the next phrase in multi-step
   exercises. Switch back to full view to change practice settings. The current
   exercise tempo appears beside the step progress in full view and in the
-  header in compact view. Compact view shows the current cycle out of the
-  selected exercise step's total.
+  header in compact view. Compact view shows the current cycle out of both the
+  selected step's total and the exercise's total across all runs.
 - Create and save exercises with multiple steps and a finite number of runs,
   optionally alternating direction or increasing tempo between runs. Adjust
   the run count on the main screen when an exercise is selected; this adjustment
   does not change the saved preset. Existing presets without a run count
-  default to one run. Alternating runs play every step in reverse order.
+  default to one run. Alternating runs play every step in reverse order. Each
+  step can specify a pause in beats before it starts on a transition, including
+  between runs; the first step starts without a pause when playback starts.
+  The metronome continues during pauses, which do not count as exercise cycles.
 - Track practice time, cycles, sessions, daily goals, and statistics for days,
   weeks, months, or a custom date range.
 - Store practice data locally and optionally sign in with Google to sync it

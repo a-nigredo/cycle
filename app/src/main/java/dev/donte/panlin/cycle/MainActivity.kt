@@ -127,12 +127,14 @@ fun CycleApp(vm: CycleViewModel = viewModel()) {
     val activeSlot by vm.activePhraseSlot.collectAsStateWithLifecycle()
     val activeStep by vm.activeStepIndex.collectAsStateWithLifecycle()
     val activeStepCycle by vm.activeStepCycleCount.collectAsStateWithLifecycle()
+    val pauseProgress by vm.pauseProgress.collectAsStateWithLifecycle()
     val completedExerciseRuns by vm.completedExerciseRuns.collectAsStateWithLifecycle()
     val exerciseStarted by vm.exerciseStarted.collectAsStateWithLifecycle()
     val displayedCycle by vm.displayedCycle.collectAsStateWithLifecycle()
     val generalBpm by vm.generalBpm.collectAsStateWithLifecycle()
     val playingExerciseBpm by vm.playingExerciseBpm.collectAsStateWithLifecycle()
     val speed by vm.speed.collectAsStateWithLifecycle()
+    val clickVolume by vm.clickVolume.collectAsStateWithLifecycle()
     val useCountIn by vm.useCountIn.collectAsStateWithLifecycle()
     val status by vm.status.collectAsStateWithLifecycle()
     val syncError by vm.syncError.collectAsStateWithLifecycle()
@@ -144,6 +146,7 @@ fun CycleApp(vm: CycleViewModel = viewModel()) {
     var showingInfo by rememberSaveable { mutableStateOf(false) }
     var savedExercisesMenu by remember { mutableStateOf(false) }
     var speedMenu by remember { mutableStateOf(false) }
+    var volumeMenu by remember { mutableStateOf(false) }
     BackHandler(enabled = editingExercise) { editingExercise = false }
     BackHandler(enabled = viewingStatistics) { viewingStatistics = false }
     BackHandler(enabled = compactView && !editingExercise && !viewingStatistics) { compactView = false }
@@ -255,6 +258,35 @@ fun CycleApp(vm: CycleViewModel = viewModel()) {
                 if (compactView) {
                     startStop(Modifier.size(36.dp))
                 }
+                Box {
+                    OutlinedIconButton(onClick = { volumeMenu = true }, modifier = Modifier.size(36.dp)) {
+                        Icon(
+                            painterResource(R.drawable.ic_volume),
+                            contentDescription = "Metronome volume",
+                            tint = Accent,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    DropdownMenu(expanded = volumeMenu, onDismissRequest = { volumeMenu = false }) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedIconButton(
+                                onClick = { vm.setClickVolume(clickVolume - 10) },
+                                enabled = clickVolume > 0,
+                                modifier = Modifier.semantics { contentDescription = "Decrease metronome volume" }
+                            ) { Text("−") }
+                            Text("$clickVolume%", modifier = Modifier.width(48.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                            OutlinedIconButton(
+                                onClick = { vm.setClickVolume(clickVolume + 10) },
+                                enabled = clickVolume < 100,
+                                modifier = Modifier.semantics { contentDescription = "Increase metronome volume" }
+                            ) { Text("+") }
+                        }
+                    }
+                }
                 OutlinedIconButton(
                     onClick = { compactView = !compactView },
                     modifier = Modifier.size(36.dp)
@@ -320,44 +352,7 @@ fun CycleApp(vm: CycleViewModel = viewModel()) {
                                     if (applied != null && applied!!.steps.isNotEmpty()) applied!!.steps.getOrNull(
                                         activeStep
                                     )?.phrase ?: freePhrase else freePhrase
-                                Row(
-                                    Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    displayPhrase.forEachIndexed { index, syllable ->
-                                        val (pos, hand) = handInfo(syllable)
-                                        Surface(
-                                            shape = RoundedCornerShape(16.dp),
-                                            color = if (activeSlot == index) Color(0xFF30463F) else Panel2,
-                                            border = BorderStroke(
-                                                1.dp,
-                                                if (activeSlot == index) Accent else Border
-                                            ),
-                                            modifier = Modifier.weight(1f)
-                                                .height(if (landscape) 80.dp else 64.dp)
-                                        ) {
-                                            Box(Modifier.fillMaxSize()) {
-                                                Text(
-                                                    syllable,
-                                                    modifier = Modifier.align(Alignment.Center),
-                                                    color = TextWhite,
-                                                    fontSize = if (landscape) 22.sp else 16.sp,
-                                                    fontWeight = FontWeight.Bold,
-                                                    maxLines = 1
-                                                )
-                                                Text(
-                                                    hand,
-                                                    modifier = Modifier.align(if (pos == "top") Alignment.TopEnd else Alignment.BottomEnd)
-                                                        .padding(horizontal = 4.dp),
-                                                    color = if (pos == "top") Yellow else Blue,
-                                                    fontSize = 11.sp,
-                                                    fontWeight = FontWeight.Black
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
+                                PhraseTiles(displayPhrase, activeSlot, landscape)
 
                                 if (applied != null && !compactView) {
                                     Spacer(Modifier.height(12.dp))
@@ -395,20 +390,58 @@ fun CycleApp(vm: CycleViewModel = viewModel()) {
                                                 )
                                             }
                                             if (applied!!.steps.size > 1) {
-                                                NextPhrase(vm.nextStepPhrase())
+                                                NextPhrase(vm.nextStep()?.phrase)
                                             }
                                         }
                                     }
                                 }
                                 if (compactView && applied != null && applied!!.steps.size > 1) {
                                     Spacer(Modifier.height(12.dp))
-                                    NextPhrase(vm.nextStepPhrase())
+                                    val nextStep = vm.nextStep()
+                                    Row(
+                                        Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text("NEXT:", color = Muted, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                        if (nextStep == null) {
+                                            Text("Finish", color = Muted, fontSize = 14.sp)
+                                        } else {
+                                            if (nextStep.pauseBeats > 0) {
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    modifier = Modifier.semantics(mergeDescendants = true) {
+                                                        contentDescription = "Pause ${nextStep.pauseBeats} beats"
+                                                    }
+                                                ) {
+                                                    Icon(
+                                                        painterResource(R.drawable.ic_pause),
+                                                        contentDescription = null,
+                                                        tint = Muted,
+                                                        modifier = Modifier.size(16.dp)
+                                                    )
+                                                    Text("${nextStep.pauseBeats}", color = Muted, fontSize = 12.sp)
+                                                }
+                                            }
+                                            PhraseTiles(nextStep.phrase, activeSlot = -1, landscape = landscape, small = true, modifier = Modifier.weight(1f))
+                                        }
+                                    }
                                 }
 
                                 Spacer(Modifier.height(8.dp))
                                 if (isCountIn) {
                                     Text(
                                         "Count-In: ${countInBeat + 1} / 4",
+                                        color = Yellow,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.fillMaxWidth(),
+                                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                    )
+                                    Spacer(Modifier.height(4.dp))
+                                } else if (pauseProgress != null) {
+                                    Text(
+                                        "Pause: ${pauseProgress!!.beat} / ${pauseProgress!!.total} beats",
                                         color = Yellow,
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.Bold,
@@ -427,17 +460,22 @@ fun CycleApp(vm: CycleViewModel = viewModel()) {
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         repeat(BEATS_PER_CYCLE) { beat ->
-                                            val active = !isCountIn && currentBeat == beat
-                                            val countActive = isCountIn && countInBeat == beat
+                                            val active = !isCountIn && pauseProgress == null && currentBeat == beat
+                                            val countActive = (isCountIn && countInBeat == beat) ||
+                                                (pauseProgress != null && currentBeat == beat)
                                             val primary = isAccentedBeat(beat)
                                             Box(
                                                 Modifier.weight(1f),
                                                 contentAlignment = Alignment.Center
                                             ) {
                                                 Surface(
-                                                    modifier = Modifier.fillMaxWidth()
-                                                        .sizeIn(maxWidth = if (landscape) 52.dp else 36.dp)
-                                                        .aspectRatio(1f)
+                                                    modifier = (if (compactView) {
+                                                        Modifier.size(if (landscape) 40.dp else 32.dp)
+                                                    } else {
+                                                        Modifier.sizeIn(maxWidth = if (landscape) 52.dp else 36.dp)
+                                                            .fillMaxWidth()
+                                                            .aspectRatio(1f)
+                                                    })
                                                         .alpha(if (isCountIn && beat >= BEATS_PER_GROUP) 0.35f else 1f),
                                                     shape = CircleShape,
                                                     color = when {
@@ -456,7 +494,7 @@ fun CycleApp(vm: CycleViewModel = viewModel()) {
                                                             "${beat + 1}",
                                                             color = if (countActive || active) Color.Black else TextWhite,
                                                             fontWeight = FontWeight.Bold,
-                                                            fontSize = if (landscape) 16.sp else 12.sp
+                                                            fontSize = if (compactView && landscape) 14.sp else if (landscape && !compactView) 16.sp else 12.sp
                                                         )
                                                     }
                                                 }
@@ -466,28 +504,27 @@ fun CycleApp(vm: CycleViewModel = viewModel()) {
                                     val currentStep = applied?.steps?.getOrNull(activeStep)
                                     val cycleLabel = if (compactView && currentStep != null) {
                                         val cycle = if (exerciseStarted) {
-                                            (activeStepCycle + 1).coerceAtMost(currentStep.cycles)
+                                            (activeStepCycle.toLong() + 1).coerceAtMost(currentStep.cycles.toLong())
                                         } else {
-                                            0
+                                            0L
                                         }
                                         "Cycle $cycle of ${currentStep.cycles}"
                                     } else {
                                         "Cycle $displayedCycle"
                                     }
                                     if (compactView) {
-                                        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                                            Surface(
-                                                shape = RoundedCornerShape(50),
-                                                color = Accent.copy(alpha = 0.14f),
-                                                border = BorderStroke(1.dp, Accent.copy(alpha = 0.6f))
-                                            ) {
-                                                Text(
-                                                    cycleLabel,
-                                                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp),
-                                                    color = Accent,
-                                                    fontWeight = FontWeight.Bold,
-                                                    fontSize = 18.sp
+                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                                                CompactCycleCounter(cycleLabel)
+                                            }
+                                            applied?.let { exercise ->
+                                                val progress = exerciseCycleProgress(
+                                                    exercise, activeStep, activeStepCycle,
+                                                    completedExerciseRuns, exerciseStarted
                                                 )
+                                                Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+                                                    CompactCycleCounter("Total ${progress.current} / ${progress.total}")
+                                                }
                                             }
                                         }
                                     } else {
@@ -707,6 +744,67 @@ fun CycleApp(vm: CycleViewModel = viewModel()) {
 }
 
 @Composable
+private fun PhraseTiles(
+    phrase: List<String>,
+    activeSlot: Int,
+    landscape: Boolean,
+    small: Boolean = false,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(if (small) 4.dp else 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        phrase.forEachIndexed { index, syllable ->
+            val (pos, hand) = handInfo(syllable)
+            Surface(
+                shape = RoundedCornerShape(if (small) 10.dp else 16.dp),
+                color = if (activeSlot == index) Color(0xFF30463F) else Panel2,
+                border = BorderStroke(1.dp, if (activeSlot == index) Accent else Border),
+                modifier = Modifier.weight(1f).height(if (small) 42.dp else if (landscape) 80.dp else 64.dp)
+            ) {
+                Box(Modifier.fillMaxSize()) {
+                    Text(
+                        syllable,
+                        modifier = Modifier.align(Alignment.Center),
+                        color = TextWhite,
+                        fontSize = if (small) 12.sp else if (landscape) 22.sp else 16.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
+                    )
+                    Text(
+                        hand,
+                        modifier = Modifier.align(if (pos == "top") Alignment.TopEnd else Alignment.BottomEnd)
+                            .padding(horizontal = if (small) 2.dp else 4.dp),
+                        color = if (pos == "top") Yellow else Blue,
+                        fontSize = if (small) 8.sp else 11.sp,
+                        fontWeight = FontWeight.Black
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CompactCycleCounter(label: String) {
+    Surface(
+        shape = RoundedCornerShape(50),
+        color = Accent.copy(alpha = 0.14f),
+        border = BorderStroke(1.dp, Accent.copy(alpha = 0.6f))
+    ) {
+        Text(
+            label,
+            modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp),
+            color = Accent,
+            fontWeight = FontWeight.Bold,
+            fontSize = 18.sp
+        )
+    }
+}
+
+@Composable
 private fun NextPhrase(next: List<String>?) {
     Row(
         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -779,6 +877,38 @@ private fun BpmField(
                 if (value != null) onBpmChange(value.coerceIn(30, 300))
                 text = (value?.coerceIn(30, 300) ?: bpm).toString()
             }
+            focused = state.isFocused
+        },
+        singleLine = true,
+        shape = RoundedCornerShape(16.dp)
+    )
+}
+
+@Composable
+private fun PauseBeatsField(beats: Int, onBeatsChange: (Int) -> Unit) {
+    val focusManager = LocalFocusManager.current
+    var text by rememberSaveable { mutableStateOf(beats.toString()) }
+    var focused by remember { mutableStateOf(false) }
+    LaunchedEffect(beats, focused) {
+        if (!focused) text = beats.toString()
+    }
+    OutlinedTextField(
+        value = text,
+        onValueChange = { value ->
+            if (value.length <= 10 && value.all { it in '0'..'9' }) {
+                text = value
+                value.toIntOrNull()?.let(onBeatsChange)
+            }
+        },
+        label = { Text("Beats") },
+        isError = focused && text.toIntOrNull() == null,
+        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+            keyboardType = KeyboardType.Number,
+            imeAction = ImeAction.Done
+        ),
+        keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
+        modifier = Modifier.width(100.dp).onFocusChanged { state ->
+            if (focused && !state.isFocused) text = beats.toString()
             focused = state.isFocused
         },
         singleLine = true,
@@ -1675,6 +1805,30 @@ private fun ExerciseEditor(vm: CycleViewModel, onBack: () -> Unit) {
                                 Text("+", fontSize = 22.sp)
                             }
                         }
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            val focusManager = LocalFocusManager.current
+                            Text("Pause before step", color = Muted, modifier = Modifier.weight(1f))
+                            OutlinedIconButton(
+                                onClick = { focusManager.clearFocus(); vm.updateStepPause(stepIndex, step.pauseBeats - 1) },
+                                enabled = step.pauseBeats > 0,
+                                modifier = Modifier.semantics { contentDescription = "Decrease pause beats" }
+                            ) { Text("−", fontSize = 22.sp) }
+                            PauseBeatsField(step.pauseBeats) { vm.updateStepPause(stepIndex, it) }
+                            OutlinedIconButton(
+                                onClick = { focusManager.clearFocus(); vm.updateStepPause(stepIndex, step.pauseBeats + 1) },
+                                enabled = step.pauseBeats < Int.MAX_VALUE,
+                                modifier = Modifier.semantics { contentDescription = "Increase pause beats" }
+                            ) { Text("+", fontSize = 22.sp) }
+                        }
+                        Text(
+                            "Played on transitions into this step, not at the start of playback.",
+                            color = Muted,
+                            style = MaterialTheme.typography.bodySmall
+                        )
                     }
                 }
             }

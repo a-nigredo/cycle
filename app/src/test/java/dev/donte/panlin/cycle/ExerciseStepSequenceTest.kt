@@ -42,4 +42,38 @@ class ExerciseStepSequenceTest {
         assertEquals(listOf(0, 0, 0), sequence(1, 3, true))
         assertNull(nextExerciseStep(0, 1, 1, 0, 1, false))
     }
+
+    @Test
+    fun exerciseProgressIncludesAllStepsAndRuns() {
+        val exercise = Exercise("Test", 90, listOf(
+            ExerciseStep(defaultPhrase(), 2),
+            ExerciseStep(defaultPhrase(), 3),
+            ExerciseStep(defaultPhrase(), 1)
+        ), repeat = 2)
+
+        assertEquals(ExerciseCycleProgress(0, 12), exerciseCycleProgress(exercise, 0, 0, 0, false))
+        assertEquals(ExerciseCycleProgress(1, 12), exerciseCycleProgress(exercise, 0, 0, 0, true))
+        assertEquals(ExerciseCycleProgress(4, 12), exerciseCycleProgress(exercise, 1, 1, 0, true))
+        assertEquals(ExerciseCycleProgress(7, 12), exerciseCycleProgress(exercise, 0, 0, 1, true))
+        assertEquals(ExerciseCycleProgress(12, 12), exerciseCycleProgress(exercise, 2, 1, 1, true))
+    }
+
+    @Test
+    fun exerciseProgressFollowsAlternatingRunsAndSupportsLargeCycleCounts() {
+        val exercise = Exercise("Test", 90, listOf(
+            ExerciseStep(defaultPhrase(), 2),
+            ExerciseStep(defaultPhrase(), 3),
+            ExerciseStep(defaultPhrase(), 1)
+        ), alternateDirection = true, repeat = 2)
+
+        assertEquals(ExerciseCycleProgress(7, 12), exerciseCycleProgress(exercise, 2, 0, 1, true))
+        assertEquals(ExerciseCycleProgress(9, 12), exerciseCycleProgress(exercise, 1, 1, 1, true))
+        assertEquals(ExerciseCycleProgress(12, 12), exerciseCycleProgress(exercise, 0, 2, 1, true))
+
+        val large = Exercise("Large", 90, listOf(ExerciseStep(defaultPhrase(), Int.MAX_VALUE)), repeat = 2)
+        assertEquals(
+            ExerciseCycleProgress(4294967294L, 4294967294L),
+            exerciseCycleProgress(large, 0, Int.MAX_VALUE, 1, true)
+        )
+    }
 }

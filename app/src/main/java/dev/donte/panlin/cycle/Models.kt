@@ -47,7 +47,7 @@ internal class PlaybackCycle {
     }
 }
 
-data class ExerciseStep(val phrase: MutableList<String>, var cycles: Int)
+data class ExerciseStep(val phrase: MutableList<String>, var cycles: Int, val pauseBeats: Int = 0)
 
 const val MAX_EXERCISE_RUNS = 999
 
