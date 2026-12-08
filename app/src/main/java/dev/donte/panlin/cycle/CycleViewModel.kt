@@ -1,7 +1,6 @@
 package dev.donte.panlin.cycle
 
 import android.app.Application
-import android.content.Context
 import android.media.AudioAttributes
 import android.media.SoundPool
 import android.os.Handler
@@ -24,16 +23,7 @@ import org.json.JSONObject
 import java.util.UUID
 
 class CycleViewModel(app: Application) : AndroidViewModel(app) {
-    private val prefs = app.getSharedPreferences("cycle_data_v1", Context.MODE_PRIVATE).also { target ->
-        if (!target.getBoolean("storage_migrated", false)) {
-            val old = app.getSharedPreferences("adi_tala_konnakol_data_v1", Context.MODE_PRIVATE)
-            val editor = target.edit()
-            old.all.forEach { (key, value) ->
-                if (!target.contains(key) && value is String) editor.putString(key, value)
-            }
-            if (!editor.putBoolean("storage_migrated", true).commit()) error("Could not migrate practice data.")
-        }
-    }
+    private val prefs = practicePreferences(app)
     private val soundPool = SoundPool.Builder()
         .setMaxStreams(2)
         .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
@@ -111,9 +101,10 @@ class CycleViewModel(app: Application) : AndroidViewModel(app) {
 
     init {
         if (accountId != null) switchAccount(accountId)
+        StatsWidgetProvider.refresh(app)
     }
 
-    private fun storageKey(uid: String?) = if (uid == null) "data" else "account_$uid"
+    private fun storageKey(uid: String?) = practiceStorageKey(uid)
     private fun baselineKey(uid: String) = "baseline_$uid"
 
     private fun loadInitialData(uid: String?): PersistentData {
@@ -141,6 +132,7 @@ class CycleViewModel(app: Application) : AndroidViewModel(app) {
             editor.apply()
             data.value = recoverInterruptedSession(merged)
             accountId = uid
+            StatsWidgetProvider.refreshAfterSync(getApplication())
             applied.value = null
             exerciseStarted.value = false
             resetDraft()
@@ -241,6 +233,7 @@ class CycleViewModel(app: Application) : AndroidViewModel(app) {
                     error("Could not save previous sync result.")
                 }
                 data.value = rebased
+                StatsWidgetProvider.refreshAfterSync(getApplication())
             }
         }
 
@@ -361,6 +354,7 @@ class CycleViewModel(app: Application) : AndroidViewModel(app) {
             error("Could not save sync result.")
         }
         data.value = rebased
+        StatsWidgetProvider.refreshAfterSync(getApplication())
         syncError.value = null
     }
 
@@ -841,7 +835,10 @@ class CycleViewModel(app: Application) : AndroidViewModel(app) {
         val key = storageKey(accountId)
         snapshotWriter.submit(
             encode = { encodeData(snapshot) },
-            write = { prefs.edit().putString(key, it).apply() }
+            write = {
+                prefs.edit().putString(key, it).apply()
+                StatsWidgetProvider.refresh(getApplication())
+            }
         )
         if (!isPlaying.value) syncRequests.trySend(Unit)
     }
@@ -920,19 +917,13 @@ class CycleViewModel(app: Application) : AndroidViewModel(app) {
         val sessions = root.optJSONArray("sessions") ?: JSONArray()
         val history = (0 until sessions.length()).map { decodeSession(sessions.getJSONObject(it)) }
         val active = root.optJSONObject("activeSession")?.let(::decodeSession)
-        val dailyJson = root.optJSONArray("dailyPractice")
-        val daily = if (dailyJson != null) {
-            (0 until dailyJson.length()).map { index ->
-                val record = dailyJson.getJSONObject(index)
-                DailyPractice(record.getString("day"), if (record.isNull("exerciseName")) null else record.getString("exerciseName"), record.getLong("seconds"), record.getLong("cycles"))
-            }
-        } else emptyList()
+        val daily = decodeDailyPractice(root)
         val hourlyJson = root.optJSONArray("hourlyPractice") ?: JSONArray()
         val hourly = (0 until hourlyJson.length()).map { index ->
             val record = hourlyJson.getJSONObject(index)
             HourlyPractice(record.getString("hour"), if (record.isNull("exerciseName")) null else record.getString("exerciseName"), record.getLong("seconds"), record.getLong("cycles"))
         }
-        return result.copy(sessions = history, activeSession = active, dailyPractice = daily, dailyGoalMinutes = root.optInt("dailyGoalMinutes", DEFAULT_DAILY_GOAL_MINUTES).coerceIn(1, 1440), hourlyPractice = hourly)
+        return result.copy(sessions = history, activeSession = active, dailyPractice = daily, dailyGoalMinutes = decodeDailyGoal(root), hourlyPractice = hourly)
     }
 
     override fun onCleared() { appVisible = false; super.onCleared(); stop(); snapshotWriter.close(); soundPool.release() }

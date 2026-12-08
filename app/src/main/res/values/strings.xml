@@ -1,3 +1,19 @@
 <resources>
     <string name="app_name">Cycle</string>
+    <string name="widget_title">Today’s practice</string>
+    <string name="widget_description">Today’s practice and all-time totals</string>
+    <string name="widget_loading">Loading statistics…</string>
+    <string name="widget_error">Statistics unavailable. Open Cycle to retry.</string>
+    <string name="widget_goal">of %1$s daily goal · %2$d%%</string>
+    <string name="widget_cycles">%1$d cycles today</string>
+    <string name="widget_lifetime">All time: %1$s · %2$d cycles</string>
+    <string name="widget_lifetime_value">%1$s · %2$d cycles</string>
+    <string name="widget_signed_out">Not signed in · Tap to sign in</string>
+    <string name="widget_all_time_title">All-time practice</string>
+    <string name="widget_cloud_checked">Cloud checked %1$s</string>
+    <string name="widget_cloud_pending">Tap refresh to check cloud</string>
+    <string name="widget_refresh">Refresh cloud statistics</string>
+    <string name="widget_refreshing">Cloud refresh requested…</string>
+    <string name="widget_refresh_failed">Cloud refresh failed. Tap to retry.</string>
+    <string name="widget_sync_needed">Open app to finish sync</string>
 </resources>

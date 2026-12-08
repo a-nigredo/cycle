@@ -9,6 +9,7 @@ accents on beats 1 and 5.
 - Free practice with adjustable tempo, 1x, 2x or 4x clicks per beat, and an
   optional four-beat count-in and synthesized clave-style clicks. The metronome volume control is available in both
   views and is saved on the device; it is also affected by system media volume.
+  The device volume buttons adjust media volume while the app is open.
 - Use the top-bar view icon to switch to compact view for the current phrase,
   beats, cycle count, playback button, and the next phrase in multi-step
   exercises. Switch back to full view to change practice settings. The current
@@ -25,6 +26,16 @@ accents on beats 1 and 5.
   The metronome continues during pauses, which do not count as exercise cycles.
 - Track practice time, cycles, sessions, daily goals, and statistics for days,
   weeks, months, or a custom date range.
+- Add the Cycle home-screen widget to see today's practice time, cycles, and
+  progress toward the daily goal, plus all-time practice time and cycles.
+  Tap it to open the app. It updates at practice checkpoints and resets for
+  the new local day. Signed-in users can tap the refresh button to check
+  Firebase and combine cloud totals with unsynced local practice. Android can
+  delay checks; the widget shows when cloud data was last checked. If a sync
+  was interrupted, open the app to finish it. Widget checks are read-only;
+  uploading local practice still happens when the app is open.
+  When signed out, it shows local data and an invitation to sign in. Existing
+  widgets may need to be resized on the home screen to use the larger layout.
 - Store practice data locally and optionally sign in with Google to sync it
   through Firebase.
 
