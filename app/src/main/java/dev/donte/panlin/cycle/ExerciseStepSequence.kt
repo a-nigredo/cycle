@@ -31,11 +31,21 @@ internal fun exerciseCycleProgress(
     started: Boolean
 ): ExerciseCycleProgress {
     val cyclesPerRun = exercise.steps.sumOf { it.cycles.toLong() }
-    val total = cyclesPerRun * exercise.repeat
+    val skipEndpoints = exercise.alternateDirection && exercise.steps.size > 1
+    val firstCycles = exercise.steps.firstOrNull()?.cycles?.toLong() ?: 0L
+    val lastCycles = exercise.steps.lastOrNull()?.cycles?.toLong() ?: 0L
+    fun skippedCycles(runs: Int): Long = if (skipEndpoints) {
+        ((runs.toLong() + 1) / 2) * lastCycles + (runs.toLong() / 2) * firstCycles
+    } else 0L
+    val total = cyclesPerRun * exercise.repeat - skippedCycles(exercise.repeat - 1)
     if (!started) return ExerciseCycleProgress(0, total)
     val reverse = exercise.alternateDirection && completedRuns % 2 == 1
     val previousSteps = if (reverse) exercise.steps.drop(activeStep + 1) else exercise.steps.take(activeStep)
-    val completed = cyclesPerRun * completedRuns + previousSteps.sumOf { it.cycles.toLong() } + activeStepCycle
+    val skippedCurrent = if (skipEndpoints && completedRuns > 0) {
+        if (reverse) lastCycles else firstCycles
+    } else 0L
+    val completed = cyclesPerRun * completedRuns - skippedCycles((completedRuns - 1).coerceAtLeast(0)) +
+        previousSteps.sumOf { it.cycles.toLong() } - skippedCurrent + activeStepCycle
     return ExerciseCycleProgress((completed + 1).coerceAtMost(total), total)
 }
 
@@ -52,6 +62,6 @@ internal fun nextExerciseStep(
     val nextIndex = index + direction
     if (nextIndex in 0 until stepCount) return StepTransition(nextIndex, direction, false)
     if (completedRuns + 1 >= repeat) return null
-    return if (alternateDirection) StepTransition(index, -direction, true)
+    return if (alternateDirection) StepTransition(if (stepCount == 1) index else index - direction, -direction, true)
     else StepTransition(0, 1, true)
 }

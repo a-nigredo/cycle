@@ -10,8 +10,10 @@ class PlaybackCycleTest {
     fun cycleCompletesAfterEightBeatsAtEachSpeed() {
         for (speed in listOf(1, 2, 4)) {
             val cycle = PlaybackCycle()
+            var clicks = 0
             repeat(8) { beat ->
                 repeat(speed) { subdivision ->
+                    if (isBeatClick(subdivision)) clicks++
                     assertEquals(beat, cycle.beat)
                     assertEquals(beat == 0 || beat == 4, isAccentedBeat(beat))
                     assertFalse(cycle.isComplete)
@@ -19,6 +21,7 @@ class PlaybackCycleTest {
                 }
             }
             assertTrue(cycle.isComplete)
+            assertEquals(8, clicks)
             assertEquals(8L * speed, cycle.syllableCount)
             cycle.reset()
             assertEquals(0, cycle.beat)

@@ -21,6 +21,8 @@ internal fun acceptsExerciseNameEdit(current: String, proposed: String): Boolean
 
 fun isAccentedBeat(beat: Int): Boolean = beat in 0 until BEATS_PER_CYCLE && beat % BEATS_PER_GROUP == 0
 
+internal fun isBeatClick(subdivision: Int): Boolean = subdivision == 0
+
 internal fun subdivisionsForSpeed(speed: Int): Int = when (speed) {
     1 -> 1
     2 -> 2
@@ -47,7 +49,16 @@ internal class PlaybackCycle {
     }
 }
 
-data class ExerciseStep(val phrase: MutableList<String>, var cycles: Int, val pauseBeats: Int = 0)
+data class ExerciseStep(
+    val phrase: MutableList<String>,
+    var cycles: Int,
+    val pauseBeats: Int = 0,
+    val speed: Int = 1
+)
+
+internal fun newExerciseStep(): ExerciseStep = ExerciseStep(defaultPhrase(), 2)
+
+internal fun ExerciseStep.duplicate(): ExerciseStep = copy(phrase = phrase.toMutableList())
 
 const val MAX_EXERCISE_RUNS = 999
 

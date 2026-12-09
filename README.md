@@ -6,13 +6,15 @@ accents on beats 1 and 5.
 
 ## Features
 
-- Free practice with adjustable tempo, 1x, 2x or 4x clicks per beat, and an
-  optional four-beat count-in and synthesized clave-style clicks. The metronome volume control is available in both
-  views and is saved on the device; it is also affected by system media volume.
-  The device volume buttons adjust media volume while the app is open.
+- Free practice with adjustable tempo, 1x, 2x or 4x syllables per beat, and an
+  optional four-beat count-in and selectable synthesized clave or classic tick
+  sounds. The sound and metronome volume controls are available in both views
+  and saved on the device; volume is also affected by system media volume.
+  The click stays on the beat at every speed. The device volume buttons adjust
+  media volume while the app is open.
 - Use the top-bar view icon to switch to compact view for the current phrase,
   beats, cycle count, playback button, and the next phrase in multi-step
-  exercises. Switch back to full view to change practice settings. The current
+  exercises, along with its speed. Switch back to full view to change practice settings. The current
   exercise tempo appears beside the step progress in full view and in the
   header in compact view. Compact view shows the current cycle out of both the
   selected step's total and the exercise's total across all runs.
@@ -20,10 +22,15 @@ accents on beats 1 and 5.
   optionally alternating direction or increasing tempo between runs. Adjust
   the run count on the main screen when an exercise is selected; this adjustment
   does not change the saved preset. Existing presets without a run count
-  default to one run. Alternating runs play every step in reverse order. Each
+  default to one run. Alternating runs reverse direction without repeating the
+  endpoint step (for example, 1, 2, 3, 2, 1); a single-step exercise repeats
+  its only step. Each
   step can specify a pause in beats before it starts on a transition, including
   between runs; the first step starts without a pause when playback starts.
   The metronome continues during pauses, which do not count as exercise cycles.
+  Steps default to 1x speed and follow the exercise tempo and ramp. Older
+  presets use 1x speed. New steps start with the default phrase; use the
+  duplicate button to insert a copy of an existing step immediately after it.
 - Track practice time, cycles, sessions, daily goals, and statistics for days,
   weeks, months, or a custom date range.
 - Add the Cycle home-screen widget to see today's practice time, cycles, and

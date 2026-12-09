@@ -32,9 +32,9 @@ class ExerciseStepSequenceTest {
     }
 
     @Test
-    fun alternateRunsVisitEveryStepInBothDirections() {
-        assertEquals(listOf(0, 1, 2, 2, 1, 0, 0, 1, 2), sequence(3, 3, true))
-        assertEquals(listOf(0, 1, 1, 0), sequence(2, 2, true))
+    fun alternateRunsSkipTheEndpointAtEachReversal() {
+        assertEquals(listOf(0, 1, 2, 1, 0, 1, 2), sequence(3, 3, true))
+        assertEquals(listOf(0, 1, 0), sequence(2, 2, true))
     }
 
     @Test
@@ -66,14 +66,42 @@ class ExerciseStepSequenceTest {
             ExerciseStep(defaultPhrase(), 1)
         ), alternateDirection = true, repeat = 2)
 
-        assertEquals(ExerciseCycleProgress(7, 12), exerciseCycleProgress(exercise, 2, 0, 1, true))
-        assertEquals(ExerciseCycleProgress(9, 12), exerciseCycleProgress(exercise, 1, 1, 1, true))
-        assertEquals(ExerciseCycleProgress(12, 12), exerciseCycleProgress(exercise, 0, 2, 1, true))
+        assertEquals(ExerciseCycleProgress(0, 11), exerciseCycleProgress(exercise, 0, 0, 0, false))
+        assertEquals(ExerciseCycleProgress(7, 11), exerciseCycleProgress(exercise, 1, 0, 1, true))
+        assertEquals(ExerciseCycleProgress(8, 11), exerciseCycleProgress(exercise, 1, 1, 1, true))
+        assertEquals(ExerciseCycleProgress(11, 11), exerciseCycleProgress(exercise, 0, 1, 1, true))
 
         val large = Exercise("Large", 90, listOf(ExerciseStep(defaultPhrase(), Int.MAX_VALUE)), repeat = 2)
         assertEquals(
             ExerciseCycleProgress(4294967294L, 4294967294L),
             exerciseCycleProgress(large, 0, Int.MAX_VALUE, 1, true)
         )
+    }
+
+    @Test
+    fun alternatingProgressMatchesEveryCycleAcrossRuns() {
+        for (stepCount in 1..4) {
+            for (runs in 1..5) {
+                val steps = (1..stepCount).map { ExerciseStep(defaultPhrase(), it) }
+                val exercise = Exercise("Test", 90, steps, alternateDirection = true, repeat = runs)
+                val indices = sequence(stepCount, runs, true)
+                val total = indices.sumOf { steps[it].cycles }
+                var index = 0
+                var direction = 1
+                var completedRuns = 0
+                var position = 0
+                while (true) {
+                    repeat(steps[index].cycles) { cycle ->
+                        position++
+                        assertEquals(ExerciseCycleProgress(position.toLong(), total.toLong()), exerciseCycleProgress(exercise, index, cycle, completedRuns, true))
+                    }
+                    val next = nextExerciseStep(index, direction, stepCount, completedRuns, runs, true) ?: break
+                    if (next.completedRun) completedRuns++
+                    index = next.index
+                    direction = next.direction
+                }
+                assertEquals(total, position)
+            }
+        }
     }
 }

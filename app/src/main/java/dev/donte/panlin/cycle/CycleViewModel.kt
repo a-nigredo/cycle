@@ -22,6 +22,11 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
 
+enum class MetronomeSound(val label: String) {
+    CLAVE("Clave"),
+    CLASSIC("Classic tick")
+}
+
 class CycleViewModel(app: Application) : AndroidViewModel(app) {
     private val prefs = practicePreferences(app)
     private val soundPool = SoundPool.Builder()
@@ -29,14 +34,21 @@ class CycleViewModel(app: Application) : AndroidViewModel(app) {
         .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
         .build()
     val audioReady = MutableStateFlow(false)
+    val metronomeSound = MutableStateFlow(
+        MetronomeSound.entries.firstOrNull { it.name == prefs.getString("metronome_sound", MetronomeSound.CLAVE.name) }
+            ?: MetronomeSound.CLAVE
+    )
+    val availableSounds = MutableStateFlow<Set<MetronomeSound>>(emptySet())
     private val loadedSounds = mutableSetOf<Int>()
     private val tickSound: Int
     private val accentSound: Int
+    private val classicTickSound: Int
+    private val classicAccentSound: Int
     init {
         soundPool.setOnLoadCompleteListener { _, sampleId, result ->
             if (result == 0) {
                 loadedSounds.add(sampleId)
-                audioReady.value = tickSound in loadedSounds && accentSound in loadedSounds
+                updateAudioReady()
             } else {
                 status.value = "Could not load metronome sounds."
                 Log.e("Cycle", "Failed to load metronome sound: $sampleId, error $result")
@@ -44,6 +56,8 @@ class CycleViewModel(app: Application) : AndroidViewModel(app) {
         }
         tickSound = soundPool.load(app, R.raw.metronome_tick, 1)
         accentSound = soundPool.load(app, R.raw.metronome_accent, 1)
+        classicTickSound = soundPool.load(app, R.raw.classic_tick, 1)
+        classicAccentSound = soundPool.load(app, R.raw.classic_accent, 1)
     }
     private val handler = Handler(Looper.getMainLooper())
     private val snapshotWriter = LatestSnapshotWriter(onError = { error ->
@@ -90,6 +104,7 @@ class CycleViewModel(app: Application) : AndroidViewModel(app) {
     private val syncRequests = Channel<Unit>(Channel.CONFLATED)
 
     private val tickScheduler = TickScheduler()
+    private var beatSpeed = 1
     private var inCountIn = false
     private var nextCountInBeat = 0
     private val playbackCycle = PlaybackCycle()
@@ -406,6 +421,28 @@ class CycleViewModel(app: Application) : AndroidViewModel(app) {
         clickVolume.value = volume
         prefs.edit().putInt("click_volume", volume).apply()
     }
+    fun setMetronomeSound(value: MetronomeSound) {
+        if (value !in availableSounds.value) {
+            status.value = "Metronome sound is not ready."
+            return
+        }
+        metronomeSound.value = value
+        prefs.edit().putString("metronome_sound", value.name).apply()
+        updateAudioReady()
+    }
+
+    private fun updateAudioReady() {
+        availableSounds.value = MetronomeSound.entries.filterTo(mutableSetOf()) { sound ->
+            val (tick, accent) = soundSamples(sound)
+            tick in loadedSounds && accent in loadedSounds
+        }
+        audioReady.value = metronomeSound.value in availableSounds.value
+    }
+
+    private fun soundSamples(sound: MetronomeSound = metronomeSound.value): Pair<Int, Int> = when (sound) {
+        MetronomeSound.CLAVE -> tickSound to accentSound
+        MetronomeSound.CLASSIC -> classicTickSound to classicAccentSound
+    }
     fun setSpeed(value: Int) {
         if (value in listOf(1, 2, 4)) speed.value = value
     }
@@ -415,9 +452,16 @@ class CycleViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun addStep() {
-        val previous = draft.value.steps.lastOrNull()?.phrase
         val steps = draft.value.steps.toMutableList()
-        steps.add(ExerciseStep(if (previous == null) defaultPhrase() else generateStrictPermutation(previous), 2))
+        steps.add(newExerciseStep())
+        draft.value = draft.value.copy(steps = steps)
+        markChanged()
+    }
+
+    fun duplicateStep(stepIndex: Int) {
+        val step = draft.value.steps.getOrNull(stepIndex) ?: return
+        val steps = draft.value.steps.toMutableList()
+        steps.add(stepIndex + 1, step.duplicate())
         draft.value = draft.value.copy(steps = steps)
         markChanged()
     }
@@ -447,6 +491,15 @@ class CycleViewModel(app: Application) : AndroidViewModel(app) {
         val step = draft.value.steps.getOrNull(stepIndex) ?: return
         val steps = draft.value.steps.toMutableList()
         steps[stepIndex] = step.copy(pauseBeats = beats.coerceAtLeast(0))
+        draft.value = draft.value.copy(steps = steps)
+        markChanged()
+    }
+
+    fun updateStepSpeed(stepIndex: Int, speed: Int) {
+        if (speed !in listOf(1, 2, 4)) return
+        val step = draft.value.steps.getOrNull(stepIndex) ?: return
+        val steps = draft.value.steps.toMutableList()
+        steps[stepIndex] = step.copy(speed = speed)
         draft.value = draft.value.copy(steps = steps)
         markChanged()
     }
@@ -610,7 +663,10 @@ class CycleViewModel(app: Application) : AndroidViewModel(app) {
         }
         val pause = if (!inCountIn) stepPause.nextBeat() else null
         pauseProgress.value = pause
-        val speedFactor = subdivisionsForSpeed(speed.value)
+        if (currentSub.value == 0) {
+            beatSpeed = applied.value?.steps?.getOrNull(activeStepIndex.value)?.speed ?: speed.value
+        }
+        val speedFactor = subdivisionsForSpeed(beatSpeed)
         val subdivisions = if (inCountIn) {
             val beat = nextCountInBeat++
             countInBeat.value = beat
@@ -634,7 +690,7 @@ class CycleViewModel(app: Application) : AndroidViewModel(app) {
             }
             val beat = playbackCycle.beat
             currentBeat.value = beat
-            playClick(currentSub.value == 0 && isAccentedBeat(beat))
+            if (isBeatClick(currentSub.value)) playClick(isAccentedBeat(beat))
             val slot = (beat * speedFactor + currentSub.value) % 4
             activePhraseSlot.value = slot
             currentSub.value++
@@ -683,7 +739,8 @@ class CycleViewModel(app: Application) : AndroidViewModel(app) {
     private fun playClick(accent: Boolean) {
         val volume = clickVolume.value / 100f
         if (volume == 0f) return
-        if (soundPool.play(if (accent) accentSound else tickSound, volume, volume, 1, 0, 1f) == 0) {
+        val (tick, accentedTick) = soundSamples()
+        if (soundPool.play(if (accent) accentedTick else tick, volume, volume, 1, 0, 1f) == 0) {
             Log.w("Cycle", "Metronome click could not be played")
         }
     }
@@ -856,6 +913,7 @@ class CycleViewModel(app: Application) : AndroidViewModel(app) {
             val steps = JSONArray()
             ex.steps.forEach { step ->
                 val so = JSONObject().put("cycles", step.cycles).put("pauseBeats", step.pauseBeats)
+                    .put("speed", step.speed)
                 val phrase = JSONArray(); step.phrase.forEach { phrase.put(it) }
                 so.put("phrase", phrase); steps.put(so)
             }
@@ -899,7 +957,8 @@ class CycleViewModel(app: Application) : AndroidViewModel(app) {
                 val phraseJson = so.optJSONArray("phrase") ?: JSONArray()
                 val phrase = mutableListOf<String>()
                 for (k in 0 until phraseJson.length()) phrase.add(phraseJson.getString(k))
-                steps.add(ExerciseStep(phrase, so.optInt("cycles", 1), so.optInt("pauseBeats", 0).coerceAtLeast(0)))
+                val speed = so.optInt("speed", 1).let { if (it in listOf(1, 2, 4)) it else 1 }
+                steps.add(ExerciseStep(phrase, so.optInt("cycles", 1), so.optInt("pauseBeats", 0).coerceAtLeast(0), speed))
             }
             val bpm = eo.optInt("bpm", 90).coerceIn(30, 300)
             result.presets.add(Exercise(eo.getString("name"), bpm, steps, eo.optBoolean("rampEnabled", false), eo.optInt("rampIncrement", 5).coerceIn(1, 50), eo.optInt("rampTarget", 120).coerceIn(bpm, 300), eo.optBoolean("alternateDirection", false), eo.optInt("repeat", 1).coerceIn(1, MAX_EXERCISE_RUNS)))

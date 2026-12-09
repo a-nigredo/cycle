@@ -136,7 +136,10 @@ fun CycleApp(vm: CycleViewModel = viewModel()) {
     val generalBpm by vm.generalBpm.collectAsStateWithLifecycle()
     val playingExerciseBpm by vm.playingExerciseBpm.collectAsStateWithLifecycle()
     val speed by vm.speed.collectAsStateWithLifecycle()
+    val currentStep = applied?.steps?.getOrNull(activeStep)
     val clickVolume by vm.clickVolume.collectAsStateWithLifecycle()
+    val metronomeSound by vm.metronomeSound.collectAsStateWithLifecycle()
+    val availableSounds by vm.availableSounds.collectAsStateWithLifecycle()
     val useCountIn by vm.useCountIn.collectAsStateWithLifecycle()
     val status by vm.status.collectAsStateWithLifecycle()
     val syncError by vm.syncError.collectAsStateWithLifecycle()
@@ -170,7 +173,7 @@ fun CycleApp(vm: CycleViewModel = viewModel()) {
                             "In this app\n" +
                             "• Beats are shown as two groups of four, accented on beats 1 and 5.\n" +
                             "• The optional count-in is four beats.\n" +
-                            "• Speed sets clicks per beat: 1x, 2x or 4x.",
+                            "• Speed sets syllables per beat: 1x, 2x or 4x. The click stays on the beat.",
                     modifier = Modifier.verticalScroll(rememberScrollState())
                 )
             },
@@ -287,6 +290,18 @@ fun CycleApp(vm: CycleViewModel = viewModel()) {
                                 modifier = Modifier.semantics { contentDescription = "Increase metronome volume" }
                             ) { Text("+") }
                         }
+                        HorizontalDivider(Modifier.padding(vertical = 8.dp))
+                        Text("Metronome sound", modifier = Modifier.padding(horizontal = 16.dp), color = Muted)
+                        MetronomeSound.entries.forEach { sound ->
+                            DropdownMenuItem(
+                                text = { Text(sound.label) },
+                                leadingIcon = {
+                                    RadioButton(selected = metronomeSound == sound, onClick = null)
+                                },
+                                enabled = sound in availableSounds,
+                                onClick = { vm.setMetronomeSound(sound) }
+                            )
+                        }
                     }
                 }
                 OutlinedIconButton(
@@ -385,19 +400,17 @@ fun CycleApp(vm: CycleViewModel = viewModel()) {
                                                     modifier = Modifier.weight(1f)
                                                 )
                                                 Text(
-                                                    "$playingExerciseBpm BPM",
+                                                    "${step?.speed ?: 1}x • $playingExerciseBpm BPM",
                                                     color = Muted,
                                                     fontSize = 12.sp,
                                                     maxLines = 1
                                                 )
                                             }
-                                            if (applied!!.steps.size > 1) {
-                                                NextPhrase(vm.nextStep()?.phrase)
-                                            }
+                                            NextPhrase(vm.nextStep())
                                         }
                                     }
                                 }
-                                if (compactView && applied != null && applied!!.steps.size > 1) {
+                                if (compactView && applied != null) {
                                     Spacer(Modifier.height(12.dp))
                                     val nextStep = vm.nextStep()
                                     Row(
@@ -426,6 +439,7 @@ fun CycleApp(vm: CycleViewModel = viewModel()) {
                                                 }
                                             }
                                             PhraseTiles(nextStep.phrase, activeSlot = -1, landscape = landscape, small = true, modifier = Modifier.weight(1f))
+                                            Text("${nextStep.speed}x", color = Muted, fontSize = 12.sp)
                                         }
                                     }
                                 }
@@ -585,10 +599,11 @@ fun CycleApp(vm: CycleViewModel = viewModel()) {
                                     Box(Modifier.weight(1f)) {
                                         OutlinedButton(
                                             onClick = { speedMenu = true },
+                                            enabled = applied == null,
                                             modifier = Modifier.fillMaxWidth(),
                                             contentPadding = PaddingValues(horizontal = 12.dp)
                                         ) {
-                                            val label = when (speed) {
+                                            val label = when (currentStep?.speed ?: speed) {
                                                 2 -> "2nd (2x)"; 4 -> "3rd (4x)"; else -> "1st (1x)"
                                             }
                                             Text("Speed: $label", maxLines = 1)
@@ -807,7 +822,7 @@ private fun CompactCycleCounter(label: String) {
 }
 
 @Composable
-private fun NextPhrase(next: List<String>?) {
+private fun NextPhrase(next: ExerciseStep?) {
     Row(
         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
         verticalAlignment = Alignment.CenterVertically,
@@ -817,9 +832,10 @@ private fun NextPhrase(next: List<String>?) {
         if (next == null) {
             Text("Finish", color = Muted, fontSize = 16.sp)
         } else {
-            next.forEach {
+            next.phrase.forEach {
                 Text(it, color = TextWhite, fontWeight = FontWeight.Bold, fontSize = 16.sp)
             }
+            Text("${next.speed}x", color = Muted, fontSize = 12.sp)
         }
     }
 }
@@ -1599,7 +1615,7 @@ private fun ExerciseEditor(vm: CycleViewModel, onBack: () -> Unit) {
                         }
                         if (draft.alternateDirection) {
                             Text(
-                                "Example: 1 → 2 → 3, then 3 → 2 → 1",
+                                "Example: 1 → 2 → 3, then 2 → 1",
                                 color = Muted,
                                 style = MaterialTheme.typography.bodySmall
                             )
@@ -1711,6 +1727,13 @@ private fun ExerciseEditor(vm: CycleViewModel, onBack: () -> Unit) {
                                     contentDescription = "Move step down"
                                 )
                             }
+                            val focusManager = LocalFocusManager.current
+                            IconButton(onClick = { focusManager.clearFocus(); vm.duplicateStep(stepIndex) }) {
+                                Icon(
+                                    painterResource(R.drawable.ic_duplicate),
+                                    contentDescription = "Duplicate step"
+                                )
+                            }
                             IconButton(onClick = { vm.deleteStep(stepIndex) }) {
                                 Icon(
                                     painterResource(android.R.drawable.ic_menu_delete),
@@ -1756,6 +1779,21 @@ private fun ExerciseEditor(vm: CycleViewModel, onBack: () -> Unit) {
                                                     ); menuOpen = false
                                                 })
                                         }
+                                    }
+                                }
+                            }
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Speed", color = Muted, modifier = Modifier.weight(1f))
+                            var stepSpeedMenu by remember { mutableStateOf(false) }
+                            Box {
+                                OutlinedButton(onClick = { stepSpeedMenu = true }) { Text("${step.speed}x") }
+                                DropdownMenu(expanded = stepSpeedMenu, onDismissRequest = { stepSpeedMenu = false }) {
+                                    listOf(1, 2, 4).forEach { value ->
+                                        DropdownMenuItem(
+                                            text = { Text("${value}x") },
+                                            onClick = { vm.updateStepSpeed(stepIndex, value); stepSpeedMenu = false }
+                                        )
                                     }
                                 }
                             }
