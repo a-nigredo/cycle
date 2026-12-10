@@ -28,7 +28,7 @@ private fun recordId(type: String, vararg parts: String?): String {
 
 internal fun cloudRecords(data: PersistentData): List<CloudRecord> {
     val records = mutableListOf(
-        CloudRecord("settings", "settings", PersistentData(presets = data.presets, dailyGoalMinutes = data.dailyGoalMinutes)),
+        CloudRecord("settings", "settings", PersistentData(presets = data.presets, dailyGoalMinutes = data.dailyGoalMinutes, phrases = data.phrases)),
         CloudRecord("summary", "summary", PersistentData(lifetimeCycles = data.lifetimeCycles, lifetimeSeconds = data.lifetimeSeconds, lifetimeSyllables = data.lifetimeSyllables),
             mapOf("cycles" to data.lifetimeCycles, "seconds" to data.lifetimeSeconds, "syllables" to data.lifetimeSyllables))
     )
@@ -62,7 +62,7 @@ internal fun combineCloudRecords(records: List<CloudRecord>): PersistentData {
         check(seen.add(record.type to record.id)) { "Duplicate cloud record." }
         val part = record.data
         result = when (record.type) {
-            "settings" -> result.copy(presets = part.presets, dailyGoalMinutes = part.dailyGoalMinutes)
+            "settings" -> result.copy(presets = part.presets, dailyGoalMinutes = part.dailyGoalMinutes, phrases = part.phrases)
             "summary" -> result.copy(lifetimeCycles = part.lifetimeCycles, lifetimeSeconds = part.lifetimeSeconds, lifetimeSyllables = part.lifetimeSyllables)
             "exercise" -> result.copy(byExercise = (result.byExercise + part.byExercise).toMutableMap())
             "session" -> result.copy(sessions = result.sessions + part.sessions)

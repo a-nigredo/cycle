@@ -24,6 +24,18 @@ internal fun mergePractice(base: PersistentData, local: PersistentData, remote: 
         }
     }
 
+    val phrases = remote.phrases.toMutableList()
+    val oldPhrases = base.phrases.associateBy { it.id }
+    val editedPhrases = local.phrases.associateBy { it.id }
+    for (id in oldPhrases.keys + editedPhrases.keys) {
+        val before = oldPhrases[id]
+        val changed = editedPhrases[id]
+        if (before == changed) continue
+        val index = phrases.indexOfFirst { it.id == id }
+        if (index >= 0) phrases.removeAt(index)
+        if (changed != null) phrases.add(changed)
+    }
+
     fun difference(value: Long, prior: Long) = (value - prior).coerceAtLeast(0)
     val stats = remote.byExercise.mapValues { it.value.copy() }.toMutableMap()
     local.byExercise.forEach { (name, value) ->
@@ -53,6 +65,7 @@ internal fun mergePractice(base: PersistentData, local: PersistentData, remote: 
     val sessions = (remote.sessions + local.sessions).associateBy { it.id }.values.toList()
     return remote.copy(
         presets = presets,
+        phrases = phrases,
         lifetimeCycles = remote.lifetimeCycles + difference(local.lifetimeCycles, base.lifetimeCycles),
         lifetimeSeconds = remote.lifetimeSeconds + difference(local.lifetimeSeconds, base.lifetimeSeconds),
         lifetimeSyllables = remote.lifetimeSyllables + difference(local.lifetimeSyllables, base.lifetimeSyllables),

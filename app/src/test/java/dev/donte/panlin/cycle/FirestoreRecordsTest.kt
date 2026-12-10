@@ -9,6 +9,17 @@ import java.util.Date
 
 class FirestoreRecordsTest {
     @Test
+    fun pauseStepsAreIncludedInExerciseSettings() {
+        val pause = newPauseStep().copy(pauseBeats = 5)
+        val exercise = Exercise("Pause", 90, listOf(pause, ExerciseStep(defaultPhrase(), 2)))
+        val data = PersistentData(presets = mutableListOf(exercise))
+        val restored = combineCloudRecords(cloudRecords(data))
+        assertEquals(exercise, restored.presets.single())
+        assertTrue(restored.presets.single().steps.first().isPause)
+        assertEquals(5, restored.presets.single().steps.first().pauseBeats)
+    }
+
+    @Test
     fun separatesAndRestoresAllPersistedData() {
         val data = PersistentData(
             presets = mutableListOf(Exercise("Scale", 90, emptyList())),

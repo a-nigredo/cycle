@@ -452,8 +452,20 @@ class CycleViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun addStep() {
+        val phrase = data.value.phrases.firstOrNull()
+        if (phrase == null) {
+            builderStatus.value = "Create a phrase before adding a step."
+            return
+        }
         val steps = draft.value.steps.toMutableList()
-        steps.add(newExerciseStep())
+        steps.add(newExerciseStep().copy(phrase = phrase.syllables.toMutableList(), phraseId = phrase.id))
+        draft.value = draft.value.copy(steps = steps)
+        markChanged()
+    }
+
+    fun addPauseStep() {
+        val steps = draft.value.steps.toMutableList()
+        steps.add(newPauseStep())
         draft.value = draft.value.copy(steps = steps)
         markChanged()
     }
@@ -466,18 +478,47 @@ class CycleViewModel(app: Application) : AndroidViewModel(app) {
         markChanged()
     }
 
-    fun updateStepPhrase(stepIndex: Int, position: Int, chosen: String) {
+    fun selectStepPhrase(stepIndex: Int, phraseId: String) {
         val step = draft.value.steps.getOrNull(stepIndex) ?: return
-        if (position !in step.phrase.indices) return
-        val phrase = step.phrase.toMutableList()
-        val existing = phrase.indexOf(chosen)
-        if (existing >= 0 && existing != position) phrase[existing] = phrase[position]
-        phrase[position] = chosen
+        val phrase = data.value.phrases.firstOrNull { it.id == phraseId } ?: return
         val steps = draft.value.steps.toMutableList()
-        steps[stepIndex] = step.copy(phrase = phrase)
+        steps[stepIndex] = step.copy(phrase = phrase.syllables.toMutableList(), phraseId = phrase.id)
         draft.value = draft.value.copy(steps = steps)
         markChanged()
     }
+
+    fun savePhrase(id: String?, syllables: List<String>): Boolean {
+        if (!isValidPhrase(syllables)) {
+            builderStatus.value = "A phrase must contain four valid syllables."
+            return false
+        }
+        val phrases = data.value.phrases.toMutableList()
+        val phraseIndex = phrases.indexOfFirst { it.id == id }
+        if (id != null && phraseIndex < 0) { builderStatus.value = "Phrase no longer exists."; return false }
+        val phrase = SavedPhrase(id ?: UUID.randomUUID().toString(), phraseDisplayName(syllables), syllables.toList())
+        if (phraseIndex < 0) phrases.add(phrase) else phrases[phraseIndex] = phrase
+        data.value = data.value.copy(phrases = phrases)
+        saveData()
+        builderStatus.value = "Phrase saved."
+        return true
+    }
+
+    fun deletePhrase(id: String): Boolean {
+        if (phraseInUse(id)) {
+            builderStatus.value = "Remove this phrase from saved and draft exercises, and exit any active exercise before deleting."
+            return false
+        }
+        if (data.value.phrases.none { it.id == id }) { builderStatus.value = "Phrase no longer exists."; return false }
+        data.value = data.value.copy(phrases = data.value.phrases.filterNot { it.id == id })
+        saveData()
+        builderStatus.value = "Phrase deleted."
+        return true
+    }
+
+    private fun phraseInUse(id: String): Boolean =
+        draft.value.steps.any { it.phraseId == id } ||
+            data.value.presets.any { exercise -> exercise.steps.any { it.phraseId == id } } ||
+            applied.value?.steps?.any { it.phraseId == id } == true
 
     fun updateStepCycles(stepIndex: Int, cycles: Int) {
         val step = draft.value.steps.getOrNull(stepIndex) ?: return
@@ -490,7 +531,8 @@ class CycleViewModel(app: Application) : AndroidViewModel(app) {
     fun updateStepPause(stepIndex: Int, beats: Int) {
         val step = draft.value.steps.getOrNull(stepIndex) ?: return
         val steps = draft.value.steps.toMutableList()
-        steps[stepIndex] = step.copy(pauseBeats = beats.coerceAtLeast(0))
+        if (!step.isPause) return
+        steps[stepIndex] = step.copy(pauseBeats = beats.coerceAtLeast(1))
         draft.value = draft.value.copy(steps = steps)
         markChanged()
     }
@@ -542,9 +584,13 @@ class CycleViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun applyExercise(ex: Exercise): Boolean {
         if (ex.steps.isEmpty()) { status.value = "Cannot use an exercise without steps."; return false }
+        if (missingExercisePhrases(ex, data.value.phrases)) {
+            status.value = "An exercise phrase is missing. Choose another phrase in the builder."
+            return false
+        }
         val wasPlaying = isPlaying.value
         if (wasPlaying) stop()
-        applied.value = ex
+        applied.value = resolveExercisePhrases(ex, data.value.phrases)
         exerciseStarted.value = false
         playingExerciseBpm.value = ex.bpm
         stepDirection = 1
@@ -581,8 +627,13 @@ class CycleViewModel(app: Application) : AndroidViewModel(app) {
     fun start() {
         if (isPlaying.value) return
         if (!audioReady.value) { status.value = "Metronome sounds are not ready."; return }
+        if (applied.value?.let { missingExercisePhrases(it, data.value.phrases) } == true) {
+            status.value = "An exercise phrase is missing. Choose another phrase in the builder."
+            return
+        }
         syncJob?.cancel()
         syncJob = null
+        applied.value = applied.value?.let { resolveExercisePhrases(it, data.value.phrases) }
         if (applied.value == null) {
             activeStepIndex.value = 0
         } else {
@@ -596,7 +647,7 @@ class CycleViewModel(app: Application) : AndroidViewModel(app) {
         displayedCycle.value = completedCycles.value + 1
         currentBeat.value = 0
         playbackCycle.reset()
-        stepPause.start(0)
+        stepPause.start(applied.value?.steps?.firstOrNull()?.takeIf { it.isPause }?.pauseBeats ?: 0)
         pauseProgress.value = null
         currentSub.value = 0
         activePhraseSlot.value = -1
@@ -661,12 +712,27 @@ class CycleViewModel(app: Application) : AndroidViewModel(app) {
             onCycleCompleted()
             if (!isPlaying.value) return
         }
-        val pause = if (!inCountIn) stepPause.nextBeat() else null
+        var pause = if (!inCountIn) stepPause.nextBeat() else null
+        if (!inCountIn && applied.value?.steps?.getOrNull(activeStepIndex.value)?.isPause == true && pause == null) {
+            advanceExerciseStep()
+            if (!isPlaying.value) return
+            pause = stepPause.nextBeat()
+        }
         pauseProgress.value = pause
         if (currentSub.value == 0) {
             beatSpeed = applied.value?.steps?.getOrNull(activeStepIndex.value)?.speed ?: speed.value
         }
         val speedFactor = subdivisionsForSpeed(beatSpeed)
+        if (!inCountIn && data.value.activeSession == null) {
+            practiceStartedElapsed = SystemClock.elapsedRealtime()
+            lastPracticeCheckpointElapsed = practiceStartedElapsed
+            data.value = data.value.copy(activeSession = PracticeSession(
+                id = UUID.randomUUID().toString(),
+                startedAt = System.currentTimeMillis(),
+                exerciseName = applied.value?.name,
+                bpm = activeBpm()
+            ))
+        }
         val subdivisions = if (inCountIn) {
             val beat = nextCountInBeat++
             countInBeat.value = beat
@@ -678,16 +744,6 @@ class CycleViewModel(app: Application) : AndroidViewModel(app) {
             playClick(isAccentedBeat(currentBeat.value))
             1
         } else {
-            if (data.value.activeSession == null) {
-                practiceStartedElapsed = SystemClock.elapsedRealtime()
-                lastPracticeCheckpointElapsed = practiceStartedElapsed
-                data.value = data.value.copy(activeSession = PracticeSession(
-                    id = UUID.randomUUID().toString(),
-                    startedAt = System.currentTimeMillis(),
-                    exerciseName = applied.value?.name,
-                    bpm = activeBpm()
-                ))
-            }
             val beat = playbackCycle.beat
             currentBeat.value = beat
             if (isBeatClick(currentSub.value)) playClick(isAccentedBeat(beat))
@@ -769,28 +825,38 @@ class CycleViewModel(app: Application) : AndroidViewModel(app) {
             val step = ex.steps.getOrNull(activeStepIndex.value) ?: return@let
             activeStepCycleCount.value++
             if (activeStepCycleCount.value >= step.cycles) {
-                val next = nextExerciseStep(activeStepIndex.value, stepDirection, ex.steps.size, completedExerciseRuns.value, ex.repeat, ex.alternateDirection)
-                if (next == null) {
-                    stopPlayback(preserveDisplay = true)
-                } else {
-                    activeStepCycleCount.value = 0
-                    stepDirection = next.direction
-                    activeStepIndex.value = next.index
-                    stepPause.start(ex.steps[next.index].pauseBeats)
-                    activePhraseSlot.value = -1
-                    if (next.completedRun) {
-                        completedExerciseRuns.value++
-                        if (ex.rampEnabled) playingExerciseBpm.value = nextRampBpm(playingExerciseBpm.value, ex.rampIncrement, ex.rampTarget)
-                    }
-                }
+                advanceExerciseStep()
             }
         }
         if (isPlaying.value) displayedCycle.value = completedCycles.value + 1
     }
 
+    private fun advanceExerciseStep() {
+        val ex = applied.value ?: return
+        val next = nextExerciseStep(activeStepIndex.value, stepDirection, ex.steps.size, completedExerciseRuns.value, ex.repeat, ex.alternateDirection)
+        if (next == null) {
+            stopPlayback(preserveDisplay = true)
+            return
+        }
+        activeStepCycleCount.value = 0
+        stepDirection = next.direction
+        activeStepIndex.value = next.index
+        val step = ex.steps[next.index]
+        stepPause.start(if (step.isPause) step.pauseBeats else 0)
+        activePhraseSlot.value = -1
+        if (next.completedRun) {
+            completedExerciseRuns.value++
+            if (ex.rampEnabled) playingExerciseBpm.value = nextRampBpm(playingExerciseBpm.value, ex.rampIncrement, ex.rampTarget)
+        }
+    }
+
     fun savePreset(): Boolean {
         val steps = draft.value.steps
         if (steps.isEmpty()) { builderStatus.value = "Cannot save an empty preset. Add at least one step first."; return false }
+        if (missingExercisePhrases(Exercise("", draft.value.bpm, steps), data.value.phrases)) {
+            builderStatus.value = "An exercise phrase is missing. Choose another phrase before saving."
+            return false
+        }
         val name = draft.value.name.trim().ifBlank { "Preset ${data.value.presets.size + 1}" }
         if (exerciseNameLength(name) > MAX_EXERCISE_NAME_LENGTH) {
             builderStatus.value = "Exercise names must be at most $MAX_EXERCISE_NAME_LENGTH characters."
@@ -912,8 +978,9 @@ class CycleViewModel(app: Application) : AndroidViewModel(app) {
                 .put("alternateDirection", ex.alternateDirection)
             val steps = JSONArray()
             ex.steps.forEach { step ->
-                val so = JSONObject().put("cycles", step.cycles).put("pauseBeats", step.pauseBeats)
+                val so = JSONObject().put("cycles", step.cycles).put("pauseBeats", step.pauseBeats).put("isPause", step.isPause)
                     .put("speed", step.speed)
+                step.phraseId?.let { so.put("phraseId", it) }
                 val phrase = JSONArray(); step.phrase.forEach { phrase.put(it) }
                 so.put("phrase", phrase); steps.put(so)
             }
@@ -926,6 +993,13 @@ class CycleViewModel(app: Application) : AndroidViewModel(app) {
         }
         root.put("stats", stats)
         val wrapped = JSONObject().put("presets", presets).put("stats", JSONObject().put("lifetimeCycles", dataSnapshot.lifetimeCycles).put("lifetimeSyllables", dataSnapshot.lifetimeSyllables).put("lifetimeSeconds", dataSnapshot.lifetimeSeconds).put("byExercise", stats))
+        val phrases = JSONArray()
+        dataSnapshot.phrases.forEach { phrase ->
+            val values = JSONArray()
+            phrase.syllables.forEach { values.put(it) }
+            phrases.put(JSONObject().put("id", phrase.id).put("name", phrase.name).put("syllables", values))
+        }
+        wrapped.put("phrases", phrases)
         val sessions = JSONArray()
         dataSnapshot.sessions.forEach { sessions.put(encodeSession(it)) }
         wrapped.put("sessions", sessions)
@@ -958,7 +1032,8 @@ class CycleViewModel(app: Application) : AndroidViewModel(app) {
                 val phrase = mutableListOf<String>()
                 for (k in 0 until phraseJson.length()) phrase.add(phraseJson.getString(k))
                 val speed = so.optInt("speed", 1).let { if (it in listOf(1, 2, 4)) it else 1 }
-                steps.add(ExerciseStep(phrase, so.optInt("cycles", 1), so.optInt("pauseBeats", 0).coerceAtLeast(0), speed))
+                val isPause = so.optBoolean("isPause", false)
+                steps.add(ExerciseStep(phrase, so.optInt("cycles", 1), so.optInt("pauseBeats", if (isPause) 1 else 0).coerceAtLeast(if (isPause) 1 else 0), speed, if (so.has("phraseId") && !so.isNull("phraseId")) so.getString("phraseId") else null, isPause))
             }
             val bpm = eo.optInt("bpm", 90).coerceIn(30, 300)
             result.presets.add(Exercise(eo.getString("name"), bpm, steps, eo.optBoolean("rampEnabled", false), eo.optInt("rampIncrement", 5).coerceIn(1, 50), eo.optInt("rampTarget", 120).coerceIn(bpm, 300), eo.optBoolean("alternateDirection", false), eo.optInt("repeat", 1).coerceIn(1, MAX_EXERCISE_RUNS)))
@@ -982,7 +1057,16 @@ class CycleViewModel(app: Application) : AndroidViewModel(app) {
             val record = hourlyJson.getJSONObject(index)
             HourlyPractice(record.getString("hour"), if (record.isNull("exerciseName")) null else record.getString("exerciseName"), record.getLong("seconds"), record.getLong("cycles"))
         }
-        return result.copy(sessions = history, activeSession = active, dailyPractice = daily, dailyGoalMinutes = decodeDailyGoal(root), hourlyPractice = hourly)
+        fun readPhrases(array: JSONArray): List<SavedPhrase> = (0 until array.length()).map { index ->
+            val phrase = array.getJSONObject(index)
+            val values = phrase.getJSONArray("syllables")
+            SavedPhrase(phrase.getString("id"), phrase.getString("name"), (0 until values.length()).map { values.getString(it) })
+        }
+        val phrasesJson = root.optJSONArray("phrases")
+        val collectionsJson = root.optJSONArray("phraseCollections") ?: JSONArray()
+        val phrases = if (phrasesJson != null) readPhrases(phrasesJson) else
+            (0 until collectionsJson.length()).flatMap { readPhrases(collectionsJson.getJSONObject(it).getJSONArray("phrases")) }
+        return result.copy(sessions = history, activeSession = active, dailyPractice = daily, dailyGoalMinutes = decodeDailyGoal(root), hourlyPractice = hourly, phrases = phrases)
     }
 
     override fun onCleared() { appVisible = false; super.onCleared(); stop(); snapshotWriter.close(); soundPool.release() }

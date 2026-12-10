@@ -6,7 +6,7 @@ intentionally excluded from version control.
 
 Each signed-in user owns the following documents:
 
-- `users/{uid}/exercises/settings`: saved exercises and the daily goal.
+- `users/{uid}/exercises/settings`: saved exercises, the phrase library, and the daily goal.
 
 - `users/{uid}/stats/summary`: lifetime totals.
 - `users/{uid}/stats/exercise_{hash}`: totals for one exercise.
@@ -14,6 +14,18 @@ Each signed-in user owns the following documents:
 - `users/{uid}/stats/day_{hash}` and `hour_{hash}`: totals for a local day or hour and exercise. Free practice has a null exercise name. Hours include the UTC offset, so repeated daylight-saving hours remain distinct.
 
 Exercises can optionally loop their steps forward and backward without repeating the endpoints. This setting is included in local backups and synced exercise payloads; exercises saved before it existed retain the normal forward loop.
+
+Pause steps are stored in the exercise payload with their duration in beats.
+They participate in repeats and alternating direction like phrase steps but
+do not contribute cycles. Pauses are included in practice time; sessions
+without a completed cycle are not retained in session history.
+
+The phrase library is included in local backups and the settings
+payload. Exercise steps reference phrases by ID; playback resolves the latest
+version when it starts. Concurrent changes to different phrases are merged.
+When the same phrase is changed on multiple devices, the
+change being synced last wins. A phrase deleted concurrently with an exercise
+edit may need to be reselected in the builder.
 
 Statistics documents expose their type, time, exercise name and applicable numeric values as Firestore fields, as well as a payload used by the app. IDs are deterministic hashes of their keys. Historical daily records are not assigned invented hourly values.
 No averages are stored; calculate them from the relevant records when needed.

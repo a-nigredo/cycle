@@ -15,6 +15,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -32,12 +33,16 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -45,12 +50,14 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.CancellationException
 import java.util.Locale
+import kotlin.math.roundToInt
 
 private val Bg = Color(0xFF10131A)
 private val Panel = Color(0xFF1A1F29)
@@ -147,6 +154,7 @@ fun CycleApp(vm: CycleViewModel = viewModel()) {
 
     var editingExercise by rememberSaveable { mutableStateOf(false) }
     var viewingStatistics by rememberSaveable { mutableStateOf(false) }
+    var managingPhrases by rememberSaveable { mutableStateOf(false) }
     var compactView by rememberSaveable { mutableStateOf(false) }
     var showingInfo by rememberSaveable { mutableStateOf(false) }
     var savedExercisesMenu by remember { mutableStateOf(false) }
@@ -154,7 +162,8 @@ fun CycleApp(vm: CycleViewModel = viewModel()) {
     var volumeMenu by remember { mutableStateOf(false) }
     BackHandler(enabled = editingExercise) { editingExercise = false }
     BackHandler(enabled = viewingStatistics) { viewingStatistics = false }
-    BackHandler(enabled = compactView && !editingExercise && !viewingStatistics) { compactView = false }
+    BackHandler(enabled = compactView && !editingExercise && !viewingStatistics && !managingPhrases) { compactView = false }
+    BackHandler(enabled = managingPhrases) { managingPhrases = false }
 
     if (showingInfo) {
         AlertDialog(
@@ -190,6 +199,11 @@ fun CycleApp(vm: CycleViewModel = viewModel()) {
             data,
             onGoalChange = vm::setDailyGoal,
             onBack = { viewingStatistics = false })
+        return
+    }
+    if (managingPhrases) {
+        val builderStatus by vm.builderStatus.collectAsStateWithLifecycle()
+        PhraseLibraryEditor(vm, data.phrases, builderStatus) { managingPhrases = false }
         return
     }
 
@@ -247,6 +261,14 @@ fun CycleApp(vm: CycleViewModel = viewModel()) {
                         Icon(
                             painterResource(android.R.drawable.ic_menu_edit),
                             contentDescription = "Exercise Builder",
+                            tint = Accent,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    OutlinedIconButton(onClick = { managingPhrases = true }, modifier = Modifier.size(36.dp)) {
+                        Icon(
+                            painterResource(R.drawable.ic_phrases),
+                            contentDescription = "Phrases",
                             tint = Accent,
                             modifier = Modifier.size(20.dp)
                         )
@@ -369,7 +391,11 @@ fun CycleApp(vm: CycleViewModel = viewModel()) {
                                     if (applied != null && applied!!.steps.isNotEmpty()) applied!!.steps.getOrNull(
                                         activeStep
                                     )?.phrase ?: freePhrase else freePhrase
-                                PhraseTiles(displayPhrase, activeSlot, landscape)
+                                if (currentStep?.isPause == true) {
+                                    Text("Pause", color = Yellow, style = MaterialTheme.typography.titleLarge, modifier = Modifier.fillMaxWidth(), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                                } else {
+                                    PhraseTiles(displayPhrase, activeSlot, landscape)
+                                }
 
                                 if (applied != null && !compactView) {
                                     Spacer(Modifier.height(12.dp))
@@ -389,7 +415,7 @@ fun CycleApp(vm: CycleViewModel = viewModel()) {
                                             ) {
                                                 val step = applied!!.steps.getOrNull(activeStep)
                                                 Text(
-                                                    "Step ${if (!exerciseStarted) 0 else activeStep + 1} / ${applied!!.steps.size} • Cycle ${
+                                                    "Step ${if (!exerciseStarted) 0 else activeStep + 1} / ${applied!!.steps.size} • " + if (step?.isPause == true) "Pause ${step.pauseBeats} beats • Run ${if (!exerciseStarted) 0 else completedExerciseRuns + 1} / ${applied!!.repeat}" else "Cycle ${
                                                         if (!exerciseStarted) 0 else if (step == null) 1 else (activeStepCycle + 1).coerceAtMost(
                                                             step.cycles
                                                         )
@@ -400,7 +426,7 @@ fun CycleApp(vm: CycleViewModel = viewModel()) {
                                                     modifier = Modifier.weight(1f)
                                                 )
                                                 Text(
-                                                    "${step?.speed ?: 1}x • $playingExerciseBpm BPM",
+                                                    if (step?.isPause == true) "$playingExerciseBpm BPM" else "${step?.speed ?: 1}x • $playingExerciseBpm BPM",
                                                     color = Muted,
                                                     fontSize = 12.sp,
                                                     maxLines = 1
@@ -422,7 +448,7 @@ fun CycleApp(vm: CycleViewModel = viewModel()) {
                                         if (nextStep == null) {
                                             Text("Finish", color = Muted, fontSize = 14.sp)
                                         } else {
-                                            if (nextStep.pauseBeats > 0) {
+                                            if (nextStep.isPause) {
                                                 Row(
                                                     verticalAlignment = Alignment.CenterVertically,
                                                     modifier = Modifier.semantics(mergeDescendants = true) {
@@ -437,9 +463,11 @@ fun CycleApp(vm: CycleViewModel = viewModel()) {
                                                     )
                                                     Text("${nextStep.pauseBeats}", color = Muted, fontSize = 12.sp)
                                                 }
+                                                Text("beats", color = Muted, fontSize = 12.sp)
+                                            } else {
+                                                PhraseTiles(nextStep.phrase, activeSlot = -1, landscape = landscape, small = true, modifier = Modifier.weight(1f))
+                                                Text("${nextStep.speed}x", color = Muted, fontSize = 12.sp)
                                             }
-                                            PhraseTiles(nextStep.phrase, activeSlot = -1, landscape = landscape, small = true, modifier = Modifier.weight(1f))
-                                            Text("${nextStep.speed}x", color = Muted, fontSize = 12.sp)
                                         }
                                     }
                                 }
@@ -518,7 +546,9 @@ fun CycleApp(vm: CycleViewModel = viewModel()) {
                                         }
                                     }
                                     val currentStep = applied?.steps?.getOrNull(activeStep)
-                                    val cycleLabel = if (compactView && currentStep != null) {
+                                    val cycleLabel = if (compactView && currentStep?.isPause == true) {
+                                        "Pause ${pauseProgress?.beat ?: 0} / ${currentStep.pauseBeats}"
+                                    } else if (compactView && currentStep != null) {
                                         val cycle = if (exerciseStarted) {
                                             (activeStepCycle.toLong() + 1).coerceAtMost(currentStep.cycles.toLong())
                                         } else {
@@ -831,6 +861,8 @@ private fun NextPhrase(next: ExerciseStep?) {
         Text("NEXT:", color = Muted, fontSize = 13.sp, fontWeight = FontWeight.Bold)
         if (next == null) {
             Text("Finish", color = Muted, fontSize = 16.sp)
+        } else if (next.isPause) {
+            Text("Pause ${next.pauseBeats} beats", color = TextWhite, fontSize = 16.sp)
         } else {
             next.phrase.forEach {
                 Text(it, color = TextWhite, fontWeight = FontWeight.Bold, fontSize = 16.sp)
@@ -915,11 +947,11 @@ private fun PauseBeatsField(beats: Int, onBeatsChange: (Int) -> Unit) {
         onValueChange = { value ->
             if (value.length <= 10 && value.all { it in '0'..'9' }) {
                 text = value
-                value.toIntOrNull()?.let(onBeatsChange)
+                value.toIntOrNull()?.takeIf { it > 0 }?.let(onBeatsChange)
             }
         },
         label = { Text("Beats") },
-        isError = focused && text.toIntOrNull() == null,
+        isError = focused && (text.toIntOrNull() ?: 0) < 1,
         keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
             keyboardType = KeyboardType.Number,
             imeAction = ImeAction.Done
@@ -1434,6 +1466,250 @@ private fun StatisticsMetric(label: String, value: String, modifier: Modifier = 
 }
 
 @Composable
+private fun PhraseLibraryEditor(
+    vm: CycleViewModel,
+    phrases: List<SavedPhrase>,
+    status: String,
+    onBack: () -> Unit
+) {
+    var phraseDialog by remember { mutableStateOf(false) }
+    var phraseId by remember { mutableStateOf<String?>(null) }
+    var phraseValues by remember { mutableStateOf<List<String>>(defaultPhrase()) }
+    var deletePhrase by remember { mutableStateOf<SavedPhrase?>(null) }
+
+    if (phraseDialog) {
+        PhraseEditorDialog(
+            editing = phraseId != null,
+            values = phraseValues,
+            onValuesChange = { phraseValues = it },
+            onSave = { vm.savePhrase(phraseId, phraseValues) },
+            saveError = { vm.builderStatus.value },
+            onDismiss = { phraseDialog = false }
+        )
+    }
+    deletePhrase?.let { phrase ->
+        AlertDialog(
+            onDismissRequest = { deletePhrase = null },
+            title = { Text("Delete phrase?") },
+            text = { Text("Delete ${phraseDisplayName(phrase.syllables)}? Phrases used by exercises cannot be deleted.") },
+            confirmButton = { TextButton(onClick = { vm.deletePhrase(phrase.id); deletePhrase = null }) { Text("Delete") } },
+            dismissButton = { TextButton(onClick = { deletePhrase = null }) { Text("Cancel") } }
+        )
+    }
+    Column(Modifier.fillMaxSize().background(Bg).safeDrawingPadding().imePadding().padding(horizontal = 14.dp)) {
+        Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = onBack) { Text("Back") }
+            FilledIconButton(onClick = { phraseId = null; phraseValues = defaultPhrase(); phraseDialog = true }) {
+                Icon(painterResource(android.R.drawable.ic_input_add), contentDescription = "Add phrase")
+            }
+            Text("Phrases", style = MaterialTheme.typography.titleLarge)
+        }
+        Text(status, color = Muted, style = MaterialTheme.typography.bodySmall)
+        if (phrases.isEmpty()) Text("No phrases yet.", color = Muted)
+        LazyColumn(contentPadding = PaddingValues(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            itemsIndexed(phrases, key = { _, phrase -> phrase.id }) { _, phrase ->
+                Card(colors = CardDefaults.cardColors(containerColor = Panel), modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(phraseDisplayName(phrase.syllables), fontWeight = FontWeight.SemiBold)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TextButton(onClick = {
+                                phraseId = phrase.id
+                                phraseValues = phrase.syllables.toList(); phraseDialog = true
+                            }) { Text("Edit") }
+                            TextButton(onClick = { deletePhrase = phrase }) { Text("Delete") }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PhraseEditorDialog(
+    editing: Boolean,
+    values: List<String>,
+    onValuesChange: (List<String>) -> Unit,
+    onSave: () -> Boolean,
+    saveError: () -> String,
+    onDismiss: () -> Unit
+) {
+    var error by remember { mutableStateOf("") }
+    val maxHeight = (LocalConfiguration.current.screenHeightDp - 48).coerceAtLeast(200).dp
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            modifier = Modifier.fillMaxWidth().imePadding().heightIn(max = maxHeight),
+            shape = RoundedCornerShape(28.dp),
+            color = Panel,
+            border = BorderStroke(1.dp, Border)
+        ) {
+            Column(Modifier.padding(20.dp)) {
+                Column(
+                    modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Surface(shape = RoundedCornerShape(14.dp), color = Accent.copy(alpha = 0.14f)) {
+                            Icon(
+                                painterResource(R.drawable.ic_phrases),
+                                contentDescription = null,
+                                tint = Accent,
+                                modifier = Modifier.padding(12.dp).size(24.dp)
+                            )
+                        }
+                        Column {
+                            Text(
+                                if (editing) "Edit phrase" else "New phrase",
+                                style = MaterialTheme.typography.headlineSmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text("Make it your own", color = Muted, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                    Surface(shape = RoundedCornerShape(16.dp), color = Panel2, modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text("Phrase name", color = Muted, style = MaterialTheme.typography.labelMedium)
+                            Text(phraseDisplayName(values), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("Syllables", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Text(
+                            "Tap to change · Hold and drag to reorder",
+                            color = Muted,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                    PhraseSyllableEditor(values) {
+                        onValuesChange(it)
+                        error = ""
+                    }
+                    if (error.isNotEmpty()) {
+                        Text(error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+                Spacer(Modifier.height(16.dp))
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButton(onClick = onDismiss) { Text("Cancel") }
+                    Button(onClick = {
+                        if (onSave()) onDismiss() else error = saveError()
+                    }) { Text(if (editing) "Save changes" else "Save phrase") }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PhraseSyllableEditor(values: List<String>, onChange: (List<String>) -> Unit) {
+    val latestValues by rememberUpdatedState(values)
+    val latestOnChange by rememberUpdatedState(onChange)
+    val rowSpacingPx = with(LocalDensity.current) { 56.dp.toPx() }
+    var draggedIndex by remember { mutableIntStateOf(-1) }
+    var dragOffset by remember { mutableFloatStateOf(0f) }
+    val dropIndex = if (draggedIndex >= 0) {
+        (draggedIndex + (dragOffset / rowSpacingPx).roundToInt()).coerceIn(values.indices)
+    } else -1
+    val displayOrder = if (draggedIndex >= 0) {
+        movePhraseSyllable(values.indices.toList(), draggedIndex, dropIndex)
+    } else values.indices.toList()
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        displayOrder.forEachIndexed { position, index ->
+            key(index) {
+                val value = values[index]
+                var open by remember { mutableStateOf(false) }
+                Surface(
+                    modifier = Modifier.fillMaxWidth().height(48.dp)
+                        .zIndex(if (draggedIndex == index) 1f else 0f)
+                        .graphicsLayer {
+                            translationY = if (draggedIndex == index) {
+                                dragOffset - (position - draggedIndex) * rowSpacingPx
+                            } else 0f
+                        },
+                    shape = RoundedCornerShape(14.dp),
+                    color = if (draggedIndex == index) Color(0xFF30463F) else Panel2,
+                    border = BorderStroke(1.dp, if (draggedIndex == index) Accent else Border)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.weight(1f)) {
+                            Surface(
+                                onClick = { open = true },
+                                modifier = Modifier.fillMaxWidth().height(48.dp),
+                                color = Color.Transparent
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(start = 10.dp, end = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Surface(shape = CircleShape, color = Accent.copy(alpha = 0.14f)) {
+                                        Box(Modifier.size(28.dp), contentAlignment = Alignment.Center) {
+                                            Text("${position + 1}", color = Accent, style = MaterialTheme.typography.labelMedium)
+                                        }
+                                    }
+                                    Text(value, modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                                    Text("Change", color = Muted, style = MaterialTheme.typography.labelSmall)
+                                }
+                            }
+                            DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                                syllables.forEach { syllable ->
+                                    DropdownMenuItem(text = { Text(syllable) }, onClick = {
+                                        latestOnChange(latestValues.toMutableList().apply { this[index] = syllable })
+                                        open = false
+                                    })
+                                }
+                            }
+                        }
+                        Box(
+                            modifier = Modifier.size(48.dp)
+                                .semantics {
+                                    contentDescription = "Reorder syllable ${position + 1}: $value"
+                                    customActions = buildList {
+                                        if (index > 0) add(CustomAccessibilityAction("Move up") {
+                                            latestOnChange(movePhraseSyllable(latestValues, index, index - 1))
+                                            true
+                                        })
+                                        if (index < values.lastIndex) add(CustomAccessibilityAction("Move down") {
+                                            latestOnChange(movePhraseSyllable(latestValues, index, index + 1))
+                                            true
+                                        })
+                                    }
+                                }
+                                .pointerInput(index, values.size, rowSpacingPx) {
+                                    detectDragGesturesAfterLongPress(
+                                        onDragStart = { draggedIndex = index; dragOffset = 0f },
+                                        onDragCancel = { draggedIndex = -1; dragOffset = 0f },
+                                        onDragEnd = {
+                                            val target = (index + (dragOffset / rowSpacingPx).roundToInt())
+                                                .coerceIn(latestValues.indices)
+                                            latestOnChange(movePhraseSyllable(latestValues, index, target))
+                                            draggedIndex = -1
+                                            dragOffset = 0f
+                                        },
+                                        onDrag = { change, amount ->
+                                            change.consume()
+                                            dragOffset = (dragOffset + amount.y).coerceIn(
+                                                -index * rowSpacingPx,
+                                                (values.lastIndex - index) * rowSpacingPx
+                                            )
+                                        }
+                                    )
+                                },
+                            contentAlignment = Alignment.Center
+                        ) { Text("↕", color = Muted, fontSize = 24.sp) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun ExerciseEditor(vm: CycleViewModel, onBack: () -> Unit) {
     val draft by vm.draft.collectAsStateWithLifecycle()
     val data by vm.data.collectAsStateWithLifecycle()
@@ -1448,6 +1724,8 @@ private fun ExerciseEditor(vm: CycleViewModel, onBack: () -> Unit) {
     var presetMenu by remember { mutableStateOf(false) }
     var confirmSave by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
+    var configurationExpanded by rememberSaveable { mutableStateOf(false) }
+    var addStepMenu by remember { mutableStateOf(false) }
 
     if (confirmSave) {
         AlertDialog(
@@ -1494,11 +1772,14 @@ private fun ExerciseEditor(vm: CycleViewModel, onBack: () -> Unit) {
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold
             )
-            FilledIconButton(onClick = vm::addStep) {
-                Icon(
-                    painterResource(android.R.drawable.ic_input_add),
-                    contentDescription = "Add step"
-                )
+            Box {
+                FilledIconButton(onClick = { addStepMenu = true }) {
+                    Icon(painterResource(android.R.drawable.ic_input_add), contentDescription = "Add step")
+                }
+                DropdownMenu(expanded = addStepMenu, onDismissRequest = { addStepMenu = false }) {
+                    DropdownMenuItem(text = { Text("Phrase step") }, onClick = { vm.addStep(); addStepMenu = false })
+                    DropdownMenuItem(text = { Text("Pause step") }, onClick = { vm.addPauseStep(); addStepMenu = false })
+                }
             }
         }
         Card(
@@ -1598,6 +1879,10 @@ private fun ExerciseEditor(vm: CycleViewModel, onBack: () -> Unit) {
                             singleLine = true,
                             shape = RoundedCornerShape(16.dp)
                         )
+                        TextButton(onClick = { configurationExpanded = !configurationExpanded }) {
+                            Text(if (configurationExpanded) "Configuration ▲" else "Configuration ▼")
+                        }
+                        if (configurationExpanded) {
                         Row(
                             Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -1678,8 +1963,9 @@ private fun ExerciseEditor(vm: CycleViewModel, onBack: () -> Unit) {
                                     }) { Text("+") }
                             }
                         }
+                        }
                         if (draft.steps.isEmpty()) Text(
-                            "No steps yet. Tap + to add a 4-syllable phrase, then save the preset to use it.",
+                            "No steps yet. Tap + to add a phrase or pause step.",
                             color = Muted,
                             fontSize = 13.sp
                         )
@@ -1688,6 +1974,8 @@ private fun ExerciseEditor(vm: CycleViewModel, onBack: () -> Unit) {
             }
             itemsIndexed(draft.steps) { stepIndex, step ->
                 val active = applied != null && isPlaying && activeStep == stepIndex
+                var expanded by rememberSaveable { mutableStateOf(false) }
+                val selectedPhrase = data.phrases.firstOrNull { it.id == step.phraseId }
                 Surface(
                     Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(20.dp),
@@ -1702,13 +1990,11 @@ private fun ExerciseEditor(vm: CycleViewModel, onBack: () -> Unit) {
                             Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(
-                                "Step ${stepIndex + 1}",
+                            TextButton(
+                                onClick = { expanded = !expanded },
                                 modifier = Modifier.weight(1f),
-                                color = TextWhite,
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold
-                            )
+                                contentPadding = PaddingValues(0.dp)
+                            ) { Text("${if (step.isPause) "Pause" else "Step"} ${stepIndex + 1} ${if (expanded) "▲" else "▼"}", maxLines = 1) }
                             IconButton(
                                 onClick = { vm.moveStep(stepIndex, -1) },
                                 enabled = stepIndex > 0
@@ -1741,48 +2027,26 @@ private fun ExerciseEditor(vm: CycleViewModel, onBack: () -> Unit) {
                                 )
                             }
                         }
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            step.phrase.forEachIndexed { position, chosen ->
-                                var menuOpen by remember { mutableStateOf(false) }
-                                Box(Modifier.weight(1f)) {
-                                    OutlinedButton(
-                                        onClick = { menuOpen = true },
-                                        modifier = Modifier.fillMaxWidth().height(48.dp),
-                                        contentPadding = PaddingValues(horizontal = 2.dp)
-                                    ) {
-                                        Text(
-                                            chosen,
-                                            fontSize = 14.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
+                        if (expanded) {
+                        if (step.isPause) {
+                            Text("${step.pauseBeats} ${if (step.pauseBeats == 1) "beat" else "beats"}", color = Muted)
+                        } else {
+                            Text(phraseDisplayName(selectedPhrase?.syllables ?: step.phrase), color = Muted, style = MaterialTheme.typography.bodyMedium)
+                            PhraseTiles(selectedPhrase?.syllables ?: step.phrase, activeSlot = -1, landscape = false)
+                        }
+                        if (!step.isPause) {
+                            var menuOpen by remember { mutableStateOf(false) }
+                            Box {
+                                OutlinedButton(onClick = { menuOpen = true }) { Text("Choose phrase") }
+                                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                                    data.phrases.forEach { phrase ->
+                                        DropdownMenuItem(
+                                            text = { Text(phraseDisplayName(phrase.syllables)) },
+                                            onClick = { vm.selectStepPhrase(stepIndex, phrase.id); menuOpen = false }
                                         )
-                                    }
-                                    DropdownMenu(
-                                        expanded = menuOpen,
-                                        onDismissRequest = { menuOpen = false }) {
-                                        syllables.forEach { syl ->
-                                            DropdownMenuItem(
-                                                text = {
-                                                    Text(
-                                                        syl
-                                                    )
-                                                },
-                                                onClick = {
-                                                    vm.updateStepPhrase(
-                                                        stepIndex,
-                                                        position,
-                                                        syl
-                                                    ); menuOpen = false
-                                                })
-                                        }
                                     }
                                 }
                             }
-                        }
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text("Speed", color = Muted, modifier = Modifier.weight(1f))
                             var stepSpeedMenu by remember { mutableStateOf(false) }
@@ -1845,16 +2109,17 @@ private fun ExerciseEditor(vm: CycleViewModel, onBack: () -> Unit) {
                                 Text("+", fontSize = 22.sp)
                             }
                         }
+                        } else {
                         Row(
                             Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             val focusManager = LocalFocusManager.current
-                            Text("Pause before step", color = Muted, modifier = Modifier.weight(1f))
+                            Text("Pause beats", color = Muted, modifier = Modifier.weight(1f))
                             OutlinedIconButton(
                                 onClick = { focusManager.clearFocus(); vm.updateStepPause(stepIndex, step.pauseBeats - 1) },
-                                enabled = step.pauseBeats > 0,
+                                enabled = step.pauseBeats > 1,
                                 modifier = Modifier.semantics { contentDescription = "Decrease pause beats" }
                             ) { Text("−", fontSize = 22.sp) }
                             PauseBeatsField(step.pauseBeats) { vm.updateStepPause(stepIndex, it) }
@@ -1864,11 +2129,8 @@ private fun ExerciseEditor(vm: CycleViewModel, onBack: () -> Unit) {
                                 modifier = Modifier.semantics { contentDescription = "Increase pause beats" }
                             ) { Text("+", fontSize = 22.sp) }
                         }
-                        Text(
-                            "Played on transitions into this step, not at the start of playback.",
-                            color = Muted,
-                            style = MaterialTheme.typography.bodySmall
-                        )
+                        }
+                        }
                     }
                 }
             }

@@ -104,4 +104,35 @@ class ExerciseStepSequenceTest {
             }
         }
     }
+
+    @Test
+            fun pauseStepsAreVisitedButDoNotAddCycles() {
+                val pause = newPauseStep().copy(pauseBeats = 3)
+                val exercise = Exercise("Test", 90, listOf(pause, ExerciseStep(defaultPhrase(), 2), pause), repeat = 2)
+                assertEquals(listOf(0, 1, 2, 0, 1, 2), sequence(3, 2, false))
+                assertEquals(ExerciseCycleProgress(0, 4), exerciseCycleProgress(exercise, 0, 0, 0, true))
+                assertEquals(ExerciseCycleProgress(1, 4), exerciseCycleProgress(exercise, 1, 0, 0, true))
+                assertEquals(ExerciseCycleProgress(2, 4), exerciseCycleProgress(exercise, 2, 0, 0, true))
+                assertEquals(ExerciseCycleProgress(2, 4), exerciseCycleProgress(exercise, 0, 0, 1, true))
+                assertEquals(ExerciseCycleProgress(4, 4), exerciseCycleProgress(exercise, 2, 0, 1, true))
+            }
+
+            @Test
+            fun alternatingRunsSkipPauseEndpointsAndTrackCycleProgress() {
+                val exercise = Exercise("Test", 90, listOf(
+                    newPauseStep(), ExerciseStep(defaultPhrase(), 2), newPauseStep()
+                ), alternateDirection = true, repeat = 3)
+                assertEquals(listOf(0, 1, 2, 1, 0, 1, 2), sequence(3, 3, true))
+                assertEquals(ExerciseCycleProgress(0, 6), exerciseCycleProgress(exercise, 0, 0, 0, true))
+                assertEquals(ExerciseCycleProgress(2, 6), exerciseCycleProgress(exercise, 2, 0, 0, true))
+                assertEquals(ExerciseCycleProgress(3, 6), exerciseCycleProgress(exercise, 1, 0, 1, true))
+                assertEquals(ExerciseCycleProgress(4, 6), exerciseCycleProgress(exercise, 0, 0, 1, true))
+                assertEquals(ExerciseCycleProgress(6, 6), exerciseCycleProgress(exercise, 2, 0, 2, true))
+            }
+
+            @Test
+            fun pauseOnlyExerciseHasZeroCycles() {
+                val exercise = Exercise("Pause", 90, listOf(newPauseStep()), repeat = 2)
+                assertEquals(ExerciseCycleProgress(0, 0), exerciseCycleProgress(exercise, 0, 0, 1, true))
+    }
 }

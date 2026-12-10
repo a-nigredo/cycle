@@ -9,6 +9,15 @@ import java.util.TimeZone
 
 val syllables = listOf("Tha", "Dhi", "Thom", "Nam")
 fun defaultPhrase(): MutableList<String> = syllables.toMutableList()
+internal fun isValidPhrase(values: List<String>): Boolean =
+    values.size == 4 && values.all { it in syllables }
+
+internal fun phraseDisplayName(values: List<String>): String =
+    values.joinToString("-") { it.lowercase(Locale.ROOT) }
+
+internal fun <T> movePhraseSyllable(values: List<T>, from: Int, to: Int): List<T> =
+    values.toMutableList().apply { add(to, removeAt(from)) }
+
 const val BEATS_PER_GROUP = 4
 const val BEATS_PER_CYCLE = 8
 const val MAX_EXERCISE_NAME_LENGTH = 30
@@ -53,10 +62,29 @@ data class ExerciseStep(
     val phrase: MutableList<String>,
     var cycles: Int,
     val pauseBeats: Int = 0,
-    val speed: Int = 1
+    val speed: Int = 1,
+    val phraseId: String? = null,
+    val isPause: Boolean = false
 )
 
+data class SavedPhrase(val id: String, val name: String, val syllables: List<String>)
+
+internal fun missingExercisePhrases(exercise: Exercise, phrases: List<SavedPhrase>): Boolean {
+    val ids = phrases.map { it.id }.toSet()
+    return exercise.steps.any { it.phraseId != null && it.phraseId !in ids }
+}
+
+internal fun resolveExercisePhrases(exercise: Exercise, phrases: List<SavedPhrase>): Exercise {
+    val byId = phrases.associateBy { it.id }
+    return exercise.copy(steps = exercise.steps.map { step ->
+        val phrase = step.phraseId?.let { byId[it] }
+        step.copy(phrase = (phrase?.syllables ?: step.phrase).toMutableList())
+    })
+}
+
 internal fun newExerciseStep(): ExerciseStep = ExerciseStep(defaultPhrase(), 2)
+internal fun newPauseStep(): ExerciseStep = ExerciseStep(mutableListOf(), 0, pauseBeats = 1, isPause = true)
+internal val ExerciseStep.practiceCycles: Long get() = if (isPause) 0 else cycles.toLong()
 
 internal fun ExerciseStep.duplicate(): ExerciseStep = copy(phrase = phrase.toMutableList())
 
@@ -83,7 +111,7 @@ data class DailyPractice(val day: String, val exerciseName: String?, val seconds
 
 data class HourlyPractice(val hour: String, val exerciseName: String?, val seconds: Long = 0, val cycles: Long = 0)
 
-data class PersistentData(val presets: MutableList<Exercise> = mutableListOf(), var lifetimeCycles: Long = 0, var lifetimeSyllables: Long = 0, var lifetimeSeconds: Long = 0, val byExercise: MutableMap<String, ExerciseStats> = mutableMapOf(), val sessions: List<PracticeSession> = emptyList(), val activeSession: PracticeSession? = null, val dailyPractice: List<DailyPractice> = emptyList(), val dailyGoalMinutes: Int = DEFAULT_DAILY_GOAL_MINUTES, val hourlyPractice: List<HourlyPractice> = emptyList())
+data class PersistentData(val presets: MutableList<Exercise> = mutableListOf(), var lifetimeCycles: Long = 0, var lifetimeSyllables: Long = 0, var lifetimeSeconds: Long = 0, val byExercise: MutableMap<String, ExerciseStats> = mutableMapOf(), val sessions: List<PracticeSession> = emptyList(), val activeSession: PracticeSession? = null, val dailyPractice: List<DailyPractice> = emptyList(), val dailyGoalMinutes: Int = DEFAULT_DAILY_GOAL_MINUTES, val hourlyPractice: List<HourlyPractice> = emptyList(), val phrases: List<SavedPhrase> = emptyList())
 
 fun practiceHour(timestamp: Long, timeZone: TimeZone = TimeZone.getDefault()): String =
     SimpleDateFormat("yyyy-MM-dd'T'HHXXX", Locale.US).apply { this.timeZone = timeZone }.format(Date(timestamp))

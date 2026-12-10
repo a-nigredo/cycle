@@ -30,10 +30,10 @@ internal fun exerciseCycleProgress(
     completedRuns: Int,
     started: Boolean
 ): ExerciseCycleProgress {
-    val cyclesPerRun = exercise.steps.sumOf { it.cycles.toLong() }
+    val cyclesPerRun = exercise.steps.sumOf { it.practiceCycles }
     val skipEndpoints = exercise.alternateDirection && exercise.steps.size > 1
-    val firstCycles = exercise.steps.firstOrNull()?.cycles?.toLong() ?: 0L
-    val lastCycles = exercise.steps.lastOrNull()?.cycles?.toLong() ?: 0L
+    val firstCycles = exercise.steps.firstOrNull()?.practiceCycles ?: 0L
+    val lastCycles = exercise.steps.lastOrNull()?.practiceCycles ?: 0L
     fun skippedCycles(runs: Int): Long = if (skipEndpoints) {
         ((runs.toLong() + 1) / 2) * lastCycles + (runs.toLong() / 2) * firstCycles
     } else 0L
@@ -45,8 +45,9 @@ internal fun exerciseCycleProgress(
         if (reverse) lastCycles else firstCycles
     } else 0L
     val completed = cyclesPerRun * completedRuns - skippedCycles((completedRuns - 1).coerceAtLeast(0)) +
-        previousSteps.sumOf { it.cycles.toLong() } - skippedCurrent + activeStepCycle
-    return ExerciseCycleProgress((completed + 1).coerceAtMost(total), total)
+        previousSteps.sumOf { it.practiceCycles } - skippedCurrent + activeStepCycle
+    val current = if (exercise.steps.getOrNull(activeStep)?.isPause == true) completed else completed + 1
+    return ExerciseCycleProgress(current.coerceIn(0, total), total)
 }
 
 internal fun nextExerciseStep(

@@ -24,13 +24,19 @@ accents on beats 1 and 5.
   does not change the saved preset. Existing presets without a run count
   default to one run. Alternating runs reverse direction without repeating the
   endpoint step (for example, 1, 2, 3, 2, 1); a single-step exercise repeats
-  its only step. Each
-  step can specify a pause in beats before it starts on a transition, including
-  between runs; the first step starts without a pause when playback starts.
-  The metronome continues during pauses, which do not count as exercise cycles.
-  Steps default to 1x speed and follow the exercise tempo and ramp. Older
-  presets use 1x speed. New steps start with the default phrase; use the
-  duplicate button to insert a copy of an existing step immediately after it.
+  its only step. Add pause steps anywhere in the sequence and set their length
+  in beats. Pause steps are played at the start, between steps, and at the end
+  just like other steps. The metronome continues during pauses, which do not
+  count as exercise cycles. Pauses contribute to practice time, but a session
+  without any completed cycles is not kept in session history.
+  Steps default to 1x speed and follow the exercise tempo and ramp. Create
+  phrases in the phrase library on the main screen, and choose one for each
+  step. A phrase's name is generated from its four syllables, which can
+  be repeated; tap a syllable to change it or hold and drag its handle to
+  reorder it. Expand a step to see its phrase or
+  pause beats and edit its settings. Editing a phrase updates exercises that use it the next
+  time playback starts. Referenced phrases cannot be deleted until removed
+  from exercises. Use the duplicate button to copy a step.
 - Track practice time, cycles, sessions, daily goals, and statistics for days,
   weeks, months, or a custom date range.
 - Add the Cycle home-screen widget to see today's practice time, cycles, and
